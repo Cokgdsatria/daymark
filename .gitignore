@@ -1,0 +1,19 @@
+# Dokumen internal & koleksi Postman lokal (tidak di-push ke GitHub)
+/prd.md
+/rencana_sprint_daymark_okt_nov_2026.md
+/postman/
+/.postman/
+
+# Environment & secret
+.env
+.env.*
+!.env.example
+
+# Build & log
+*.exe
+*.log
+
+# Editor & OS
+.vscode/
+.DS_Store
+Thumbs.db
