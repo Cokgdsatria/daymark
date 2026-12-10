@@ -46,7 +46,13 @@ func main() {
 	balanceService := balance.NewService(balanceRepo, profileService)
 	balanceHandler := balance.NewHandler(balanceService)
 
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.CustomRecovery(func(c *gin.Context, _ any){
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+			"error": "Terjadi kesalahan internal pada server",
+		})
+	}))
+	r.Use(middleware.RequestIDAndLogger())
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
