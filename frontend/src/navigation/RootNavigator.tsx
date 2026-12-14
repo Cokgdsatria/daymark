@@ -1,6 +1,9 @@
 import React from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { COLORS } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
 import { AddTaskScreen } from '../screens/AddTaskScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
@@ -10,21 +13,21 @@ import { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-type RootNavigatorProps = {
-    isAuthenticated: boolean;
-    onLoginSuccess: () => void;
-    onLogout: () => void;
-};
+export function RootNavigator(){
+    const { session, isInitializing } =useAuth();
 
-export function RootNavigator({
-    isAuthenticated,
-    onLoginSuccess,
-    onLogout,
-}: RootNavigatorProps) {
+    if (isInitializing) {
+        return (
+            <View style={styles.loadingWrap}>
+                <ActivityIndicator size="large" color={COLORS.primary} />
+            </View>
+        );
+    }
+
     return (
         <NavigationContainer>
             <Stack.Navigator>
-                {isAuthenticated ? (
+                {session ? (
                     <>
                         <Stack.Screen 
                             name="MainTabs"
@@ -34,28 +37,59 @@ export function RootNavigator({
                         <Stack.Screen 
                             name="AddTask"
                             component={AddTaskScreen}
-                            options={{ headerShown: false, presentation: 'modal'}}
+                            options={{ headerShown: false, presentation: 'modal' }}
                         />
-                        <Stack.Screen 
-                        name="Settings" 
-                        options={{ title: 'Pengaturan', headerBackTitle: 'Kembali'}}>
-                            {() => <SettingsScreen onLogout={onLogout} />}
-                        </Stack.Screen>
+
+                        <Stack.Screen
+                            name="Settings"
+                            component={SettingsScreen}
+                            options={{ title: 'Pengaturan', headerBackTitle: 'Kembali' }}
+                        />
                     </>
                 ) : (
                     <>
-                        <Stack.Screen name="Login" options={{ headerShown: false }}>
-                            {(props) => <LoginScreen {...props} onLoginSuccess={onLoginSuccess}/>}
-                        </Stack.Screen>
-
+                        <Stack.Screen 
+                            name="Login"
+                            component={LoginScreen}
+                            options={{
+                                title: 'DAYMARK',
+                                headerTitleAlign: 'center',
+                                headerBackVisible: false,
+                                headerStyle: { backgroundColor: COLORS.surface },
+                                headerTitleStyle: {
+                                    color: COLORS.primaryDark,
+                                    fontWeight: '800',
+                                    fontSize: 20,
+                                },
+                            }}
+                        />
                         <Stack.Screen 
                             name="Register"
                             component={RegisterScreen}
-                            options={{ title: 'Daftar Akun' }}
+                            options={{
+                                title: 'Daftar Akun',
+                                headerBackTitle: 'Kembali',
+                                headerTintColor: COLORS.blue,
+                                headerTitleAlign: 'center',
+                                headerStyle: { backgroundColor: COLORS.surface },
+                                headerTitleStyle: {
+                                    color: COLORS.textPrimary,
+                                    fontWeight: '700',
+                                },
+                            }}
                         />
                     </>
                 )}
             </Stack.Navigator>
         </NavigationContainer>
-    )
+    );
 }
+
+const styles = StyleSheet.create({
+  loadingWrap: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
