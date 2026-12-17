@@ -1,7 +1,13 @@
 export type MainTabParamList = {
     Today: undefined;
     Plan: undefined;
-    Focus: undefined;
+    Focus: 
+        |   {
+                taskId?: string;
+                taskTitle?: string;
+                plannedMinutes?: number;
+            }
+        | undefined;
     Reflection: undefined;
 };
 
