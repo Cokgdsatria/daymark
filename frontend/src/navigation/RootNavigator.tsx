@@ -9,12 +9,13 @@ import { LoginScreen } from '../screens/LoginScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { MainTabNavigator } from './MainTabNavigator';
+import { BiometricLockScreen } from '../screens/BiometricLockScreen';
 import { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export function RootNavigator(){
-    const { session, isInitializing } =useAuth();
+    const { session, isInitializing, isBiometricLocked } =useAuth();
 
     if (isInitializing) {
         return (
@@ -24,6 +25,9 @@ export function RootNavigator(){
         );
     }
 
+    if (session && isBiometricLocked){
+        return <BiometricLockScreen/>
+    }
     return (
         <NavigationContainer>
             <Stack.Navigator>
