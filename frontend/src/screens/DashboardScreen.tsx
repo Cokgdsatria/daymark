@@ -1,37 +1,443 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+    ActivityIndicator,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from 'react-native';
+import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
 import { ScreenShell } from '../components/ScreenShell';
+import { TaskCard } from '../components/TaskCard';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
-import { RootStackParamList } from '../navigation/types';
+import { useAuth } from '../context/AuthContext';
+import { MainTabParamList, RootStackParamList } from '../navigation/types';
+import { fetchTasksByDate, groupTasksByRole, Task } from '../services/taskService';
+import {
+    formatIndonesianDate,
+    getGreetingByHour,
+    getTodayDateString,
+} from '../utils/date';
 
-export function DashboardScreen() {
-    const rootNav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+type Props = CompositeScreenProps<
+    BottomTabScreenProps<MainTabParamList, 'Today'>,
+    NativeStackScreenProps<RootStackParamList>
+>;
+
+export function DashboardScreen({ navigation }: Props) {
+    const { user, profile } = useAuth();
+    const [tasks, setTasks] = useState<Task[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+    const todayStr = getTodayDateString();
+    const displayName =
+        profile?.display_name ||
+        (typeof user?.user_metadata?.display_name === 'string' &&
+            user.user_metadata.display_name) ||
+        'Teman';
+
+    const loadTodayTasks = useCallback(
+        async (isPullRefresh = false) => {
+            if (isPullRefresh) {
+                setIsRefreshing(true);
+            } else {
+                setIsLoading(true);
+            }
+            setErrorMsg(null);
+            try {
+                const data = await fetchTasksByDate(todayStr);
+                setTasks(data);
+            } catch (err) {
+                const msg =
+                    err instanceof Error ? err.message : 'Gagal memuat niat hari ini.';
+                setErrorMsg(msg);
+            } finally {
+                setIsLoading(false);
+                setIsRefreshing(false);
+            }
+        },
+        [todayStr]
+    );
+
+    useFocusEffect(
+        useCallback(() => {
+            void loadTodayTasks(false);
+        }, [loadTodayTasks])
+    );
+
+    const { priorities, supporting, completedPriorityCount } = useMemo(
+        () => groupTasksByRole(tasks),
+        [tasks]
+    );
+
+    const nextFocusTask = useMemo(
+        () => priorities.find((t) => t.status !== 'selesai') ?? supporting.find((t) => t.status !== 'selesai'),
+        [priorities, supporting]
+    );
+
+    const handleStartFocus = useCallback(
+        (task?: Task) => {
+            if (task) {
+                navigation.navigate('Focus', {
+                    taskId: task.id,
+                    taskTitle: task.title,
+                    plannedMinutes: task.planned_minutes,
+                });
+                return;
+            }
+            navigation.navigate('Focus');
+        },
+        [navigation]
+    );
+
+    const progressPercent = Math.min(100, Math.round((completedPriorityCount / 3) * 100));
 
     return (
         <ScreenShell
-            headerSubtitle='RITME SANTAI'
-            onPressSettings={() => rootNav.navigate('Settings')}
-        >   
-            <View style={styles.card}>
-                <Text style={styles.cardTitle}>Misi 3 Prioritas Hari Ini</Text>
-                <Text style={styles.cardBody}>
-                    Kerangka layar Hari Ini (sapaan harian, 3 prioritas, aktivitas pendukung, dan keseimbangan 4 pilar).
-                </Text>
-            </View>
+            headerSubtitle="RITME SANTAI"
+            onPressSettings={() => navigation.navigate('Settings')}
+            onPressQuickFocus={() => handleStartFocus(nextFocusTask)}
+        >
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={() => void loadTodayTasks(true)}
+                        tintColor={COLORS.primary}
+                    />
+                }
+            >
+                {/* Daily Greeting */}
+                <View style={styles.greetingCard}>
+                    <View style={styles.greetingTop}>
+                        <Text style={styles.greetingTitle}>
+                            {getGreetingByHour()}, {displayName}!
+                        </Text>
+                        <Text style={styles.dateBadge}>{formatIndonesianDate(todayStr)}</Text>
+                    </View>
+                    <Text style={styles.greetingQuote}>
+                        "Satu langkah kecil hari ini sudah luar biasa."
+                    </Text>
+                </View>
+
+                {/* Progress Harian */}
+                <View style={styles.progressCard}>
+                    <View style={styles.progressHeader}>
+                        <View>
+                            <Text style={styles.progressTitle}>Misi 3 Prioritas Hari Ini</Text>
+                            <Text style={styles.progressSubtitle}>
+                                Fokus terarah tanpa rasa bersalah
+                            </Text>
+                        </View>
+                        <View style={styles.progressPill}>
+                            <Text style={styles.progressPillText}>
+                                {completedPriorityCount} / 3 Selesai
+                            </Text>
+                        </View>
+                    </View>
+                    <View style={styles.progressTrack}>
+                        <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+                    </View>
+                </View>
+
+                {errorMsg ? (
+                    <View style={styles.errorBox}>
+                        <Text style={styles.errorText}>{errorMsg}</Text>
+                        <Pressable onPress={() => void loadTodayTasks(false)}>
+                            <Text style={styles.retryText}>Coba Muat Ulang</Text>
+                        </Pressable>
+                    </View>
+                ) : null}
+
+                {isLoading ? (
+                    <ActivityIndicator style={{ marginVertical: 24 }} color={COLORS.primary} />
+                ) : (
+                    <>
+                        {/* Prioritas Utama (Maks 3) */}
+                        <View style={styles.sectionHeader}>
+                            <Text style={styles.sectionTitle}>Prioritas Utama</Text>
+                            <Text style={styles.slotCount}>{priorities.length} / 3 Slot</Text>
+                        </View>
+
+                        {priorities.length === 0 ? (
+                            <View style={styles.emptyCard}>
+                                <Text style={styles.emptyText}>
+                                    Belum ada Prioritas Utama hari ini. Tambah hingga 3 niat terpentingmu.
+                                </Text>
+                                <Pressable
+                                    style={styles.emptyBtn}
+                                    onPress={() => navigation.navigate('AddTask')}
+                                >
+                                    <Text style={styles.emptyBtnText}>+ Tambah Niat Hari Ini</Text>
+                                </Pressable>
+                            </View>
+                        ) : (
+                            priorities.slice(0, 3).map((task) => (
+                                <TaskCard
+                                    key={task.id}
+                                    task={task}
+                                    onPressFocus={handleStartFocus}
+                                />
+                            ))
+                        )}
+
+                        {/* Aktivitas Pendukung */}
+                        <View style={[styles.sectionHeader, { marginTop: SPACING.md }]}>
+                            <Text style={styles.sectionTitle}>Aktivitas Pendukung</Text>
+                            <Text style={styles.slotCount}>{supporting.length} Tersedia</Text>
+                        </View>
+
+                        {supporting.length === 0 ? (
+                            <View style={styles.emptyCard}>
+                                <Text style={styles.emptyText}>
+                                    Belum ada aktivitas pendukung. Tugas ringan bisa ditambahkan di sini.
+                                </Text>
+                            </View>
+                        ) : (
+                            supporting.map((task) => (
+                                <TaskCard
+                                    key={task.id}
+                                    task={task}
+                                    onPressFocus={handleStartFocus}
+                                />
+                            ))
+                        )}
+                    </>
+                )}
+
+                {/* Quick Start Focus Banner */}
+                <View style={styles.focusBanner}>
+                    <View style={styles.focusBannerTop}>
+                        <Text style={styles.focusTag}>RUANG TENANG</Text>
+                        <Text style={styles.focusDuration}>
+                            {nextFocusTask ? `${nextFocusTask.planned_minutes} Menit` : '25 Menit'}
+                        </Text>
+                    </View>
+                    <Text style={styles.focusBannerTitle}>Siap Melangkah Santai?</Text>
+                    <Text style={styles.focusBannerDesc}>
+                        {nextFocusTask
+                            ? `Mulai sesi fokus untuk agenda: "${nextFocusTask.title}"`
+                            : 'Mulai sesi fokus tanpa distraksi kapan saja kamu siap.'}
+                    </Text>
+                    <Pressable
+                        style={styles.focusBannerBtn}
+                        onPress={() => handleStartFocus(nextFocusTask)}
+                    >
+                        <Ionicons name="play" size={16} color={COLORS.primaryDark} />
+                        <Text style={styles.focusBannerBtnText}>MULAI FOKUS SEKARANG</Text>
+                    </Pressable>
+                </View>
+            </ScrollView>
         </ScreenShell>
     );
 }
 
 const styles = StyleSheet.create({
-    card: {
+    scrollContent: {
+        paddingBottom: SPACING.lg,
+    },
+    greetingCard: {
         backgroundColor: COLORS.surface,
         borderRadius: RADIUS.lg,
         borderWidth: 1,
         borderColor: COLORS.border,
         padding: SPACING.md,
+        marginBottom: SPACING.sm,
     },
-    cardTitle: { fontSize: 17, fontWeight: '700', color: COLORS.textPrimary},
-    cardBody: { marginTop: 6, fontSize: 14, color: COLORS.textSecondary, lineHeight: 20 },
+    greetingTop: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        gap: 8,
+    },
+    greetingTitle: {
+        flex: 1,
+        fontSize: 20,
+        fontWeight: '800',
+        color: COLORS.textPrimary,
+    },
+    dateBadge: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: COLORS.textSecondary,
+    },
+    greetingQuote: {
+        marginTop: 8,
+        fontSize: 13,
+        fontWeight: '600',
+        color: COLORS.primaryDark,
+    },
+    progressCard: {
+        backgroundColor: COLORS.surface,
+        borderRadius: RADIUS.lg,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+        padding: SPACING.md,
+        marginBottom: SPACING.md,
+    },
+    progressHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+    progressTitle: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: COLORS.textPrimary,
+    },
+    progressSubtitle: {
+        marginTop: 2,
+        fontSize: 12,
+        color: COLORS.textSecondary,
+    },
+    progressPill: {
+        backgroundColor: COLORS.primarySoft,
+        borderWidth: 1,
+        borderColor: COLORS.primaryBorder,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: RADIUS.pill,
+    },
+    progressPillText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: COLORS.primaryDark,
+    },
+    progressTrack: {
+        height: 10,
+        borderRadius: RADIUS.pill,
+        backgroundColor: COLORS.surfaceMuted,
+        overflow: 'hidden',
+    },
+    progressFill: {
+        height: '100%',
+        backgroundColor: COLORS.primary,
+        borderRadius: RADIUS.pill,
+    },
+    sectionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: SPACING.xs,
+    },
+    sectionTitle: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: COLORS.textPrimary,
+    },
+    slotCount: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: COLORS.textSecondary,
+    },
+    emptyCard: {
+        backgroundColor: COLORS.surface,
+        borderRadius: RADIUS.lg,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+        padding: SPACING.md,
+        marginBottom: SPACING.sm,
+        alignItems: 'center',
+    },
+    emptyText: {
+        fontSize: 13,
+        color: COLORS.textSecondary,
+        textAlign: 'center',
+        lineHeight: 19,
+    },
+    emptyBtn: {
+        marginTop: 12,
+        backgroundColor: COLORS.primarySoft,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: RADIUS.md,
+    },
+    emptyBtnText: {
+        fontSize: 13,
+        fontWeight: '800',
+        color: COLORS.primaryDark,
+    },
+    errorBox: {
+        backgroundColor: COLORS.dangerSoft,
+        borderRadius: RADIUS.md,
+        borderWidth: 1,
+        borderColor: COLORS.danger,
+        padding: SPACING.sm,
+        marginBottom: SPACING.md,
+    },
+    errorText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: COLORS.danger,
+    },
+    retryText: {
+        marginTop: 6,
+        fontSize: 13,
+        fontWeight: '800',
+        color: COLORS.blue,
+    },
+    focusBanner: {
+        marginTop: SPACING.md,
+        backgroundColor: COLORS.primary,
+        borderRadius: RADIUS.lg,
+        borderBottomWidth: 4,
+        borderBottomColor: COLORS.primaryDark,
+        padding: SPACING.md,
+    },
+    focusBannerTop: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    focusTag: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#FFFFFF',
+        backgroundColor: 'rgba(0,0,0,0.14)',
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: RADIUS.pill,
+    },
+    focusDuration: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
+    focusBannerTitle: {
+        marginTop: 10,
+        fontSize: 19,
+        fontWeight: '800',
+        color: '#FFFFFF',
+    },
+    focusBannerDesc: {
+        marginTop: 4,
+        fontSize: 13,
+        color: '#F0FDF4',
+        lineHeight: 19,
+    },
+    focusBannerBtn: {
+        marginTop: 14,
+        backgroundColor: '#FFFFFF',
+        borderRadius: RADIUS.md,
+        paddingVertical: 13,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+    },
+    focusBannerBtnText: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: COLORS.primaryDark,
+    },
 });

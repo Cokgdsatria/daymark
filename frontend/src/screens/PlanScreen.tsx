@@ -1,26 +1,154 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+    ActivityIndicator,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from 'react-native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import { CompositeScreenProps } from '@react-navigation/native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { CategoryFilter, CategoryFilterBar } from '../components/CategoryFilterBar';
 import { ScreenShell } from '../components/ScreenShell';
+import { TaskCard } from '../components/TaskCard';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
+import {
+    fetchTasksByDate,
+    fetchTasksByRange,
+    groupTasksByRole,
+    Task,
+} from '../services/taskService';
+import {
+    getCurrentWeekRange,
+    getTodayDateString,
+    getTomorrowDateString,
+} from '../utils/date';
 
 type Props = CompositeScreenProps<
     BottomTabScreenProps<MainTabParamList, 'Plan'>,
     NativeStackScreenProps<RootStackParamList>
 >;
 
+type PlanScope = 'today' | 'tomorrow' | 'week';
+
+const SCOPE_OPTIONS: { key: PlanScope; label: string }[] = [
+    { key: 'today', label: 'Hari Ini' },
+    { key: 'tomorrow', label: 'Besok' },
+    { key: 'week', label: 'Minggu Ini' },
+];
+
 export function PlanScreen({ navigation }: Props) {
+    const [scope, setScope] = useState<PlanScope>('today');
+    const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('Semua');
+    const [tasks, setTasks] = useState<Task[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+    const loadTasks = useCallback(
+        async (isPullRefresh = false) => {
+            if (isPullRefresh) {
+                setIsRefreshing(true);
+            } else {
+                setIsLoading(true);
+            }
+            setErrorMsg(null);
+
+            try {
+                let data: Task[];
+                if (scope === 'today') {
+                    data = await fetchTasksByDate(getTodayDateString());
+                } else if (scope === 'tomorrow') {
+                    data = await fetchTasksByDate(getTomorrowDateString());
+                } else {
+                    const { from, to } = getCurrentWeekRange();
+                    data = await fetchTasksByRange(from, to);
+                }
+                return data;
+            } catch (err) {
+                const msg =
+                    err instanceof Error ? err.message : 'Gagal memuat daftar rencana.';
+                setErrorMsg(msg);
+                return null;
+            } finally {
+                setIsLoading(false);
+                setIsRefreshing(false);
+            }
+        },
+        [scope]
+    );
+
+    useFocusEffect(
+        useCallback(() => {
+            let isActive = true;
+            void loadTasks(false).then((data) => {
+                if (isActive && data !== null) {
+                    setTasks(data);
+                }
+            });
+            return () => {
+                isActive = false;
+            };
+        }, [loadTasks])
+    );
+
+    const handleRefresh = useCallback(async () => {
+        const data = await loadTasks(true);
+        if (data !== null) {
+            setTasks(data);
+        }
+    }, [loadTasks]);
+
+    const { priorities, supporting } = useMemo(() => {
+        const filtered =
+            selectedCategory === 'Semua'
+                ? tasks
+                : tasks.filter((t) => t.category === selectedCategory);
+        return groupTasksByRole(filtered);
+    }, [tasks, selectedCategory]);
+
+    const handlePressFocus = useCallback(
+        (task: Task) => {
+            navigation.navigate('Focus', {
+                taskId: task.id,
+                taskTitle: task.title,
+                plannedMinutes: task.planned_minutes,
+            });
+        },
+        [navigation]
+    );
+
     return (
         <ScreenShell
-            headerSubtitle='RENCANA HARIMU'
+            headerSubtitle="RENCANA HARIMU"
             onPressSettings={() => navigation.navigate('Settings')}
             onPressQuickFocus={() => navigation.navigate('Focus')}
         >
+            {/* Baris Kontrol: Segmented Tab + Tombol Tambah */}
             <View style={styles.topRow}>
-                <Text style={styles.sectionTitle}>Hari Ini · Besok · Minggu</Text>
+                <View style={styles.segmentWrap}>
+                    {SCOPE_OPTIONS.map((opt) => {
+                        const active = scope === opt.key;
+                        return (
+                            <Pressable
+                                key={opt.key}
+                                onPress={() => setScope(opt.key)}
+                                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                            >
+                                <Text
+                                    style={[styles.segmentText, active && styles.segmentTextActive]}
+                                >
+                                    {opt.label}
+                                </Text>
+                            </Pressable>
+                        );
+                    })}
+                </View>
+
                 <Pressable
                     style={styles.addButton}
                     onPress={() => navigation.navigate('AddTask')}
@@ -29,11 +157,75 @@ export function PlanScreen({ navigation }: Props) {
                 </Pressable>
             </View>
 
-            <View style={styles.card}>
-                <Text style={styles.cardText}>
-                    Kerangka layar Rencana: daftar Prioritas Utama (maks 3), Aktivitas Pendukung, serta filter kategori.
-                </Text>
+            {/* Filter 4 Pilar */}
+            <View style={styles.filterWrap}>
+                <CategoryFilterBar
+                    selected={selectedCategory}
+                    onSelect={setSelectedCategory}
+                />
             </View>
+
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={() => void handleRefresh()}
+                        tintColor={COLORS.primary}
+                    />
+                }
+            >
+                {errorMsg ? (
+                    <View style={styles.errorBox}>
+                        <Text style={styles.errorText}>{errorMsg}</Text>
+                    </View>
+                ) : null}
+
+                {isLoading ? (
+                    <ActivityIndicator style={{ marginVertical: 24 }} color={COLORS.primary} />
+                ) : priorities.length === 0 && supporting.length === 0 ? (
+                    <View style={styles.emptyCard}>
+                        <Text style={styles.emptyText}>
+                            Belum ada rencana pada periode & kategori ini.
+                        </Text>
+                    </View>
+                ) : (
+                    <>
+                        {priorities.length > 0 ? (
+                            <>
+                                <Text style={styles.groupTitle}>
+                                    Prioritas Utama ({priorities.length})
+                                </Text>
+                                {priorities.map((task) => (
+                                    <TaskCard
+                                        key={task.id}
+                                        task={task}
+                                        showDate={scope === 'week'}
+                                        onPressFocus={handlePressFocus}
+                                    />
+                                ))}
+                            </>
+                        ) : null}
+
+                        {supporting.length > 0 ? (
+                            <>
+                                <Text style={[styles.groupTitle, { marginTop: SPACING.sm }]}>
+                                    Aktivitas Pendukung ({supporting.length})
+                                </Text>
+                                {supporting.map((task) => (
+                                    <TaskCard
+                                        key={task.id}
+                                        task={task}
+                                        showDate={scope === 'week'}
+                                        onPressFocus={handlePressFocus}
+                                    />
+                                ))}
+                            </>
+                        ) : null}
+                    </>
+                )}
+            </ScrollView>
         </ScreenShell>
     );
 }
@@ -43,24 +235,87 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        marginBottom: SPACING.md,
+        gap: 8,
+        marginBottom: SPACING.xs,
     },
-    sectionTitle: { fontSize: 15, fontWeight: '700', color: COLORS.textSecondary },
+    segmentWrap: {
+        flex: 1,
+        flexDirection: 'row',
+        backgroundColor: COLORS.surface,
+        borderRadius: RADIUS.md,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+        padding: 3,
+    },
+    segmentBtn: {
+        flex: 1,
+        paddingVertical: 8,
+        alignItems: 'center',
+        borderRadius: RADIUS.sm,
+    },
+    segmentBtnActive: {
+        backgroundColor: COLORS.primarySoft,
+    },
+    segmentText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: COLORS.textSecondary,
+    },
+    segmentTextActive: {
+        color: COLORS.primaryDark,
+        fontWeight: '800',
+    },
     addButton: {
         backgroundColor: COLORS.primary,
         borderBottomWidth: 3,
         borderBottomColor: COLORS.primaryDark,
-        paddingHorizontal: 14,
+        paddingHorizontal: 12,
         paddingVertical: 10,
         borderRadius: RADIUS.md,
     },
-    addButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
-    card: {
+    addButtonText: {
+        color: '#FFFFFF',
+        fontSize: 12,
+        fontWeight: '800',
+    },
+    filterWrap: {
+        marginBottom: SPACING.sm,
+    },
+    scrollContent: {
+        paddingBottom: SPACING.lg,
+    },
+    groupTitle: {
+        fontSize: 13,
+        fontWeight: '800',
+        color: COLORS.textSecondary,
+        marginBottom: SPACING.xs,
+        textTransform: 'uppercase',
+        letterSpacing: 0.4,
+    },
+    emptyCard: {
         backgroundColor: COLORS.surface,
         borderRadius: RADIUS.lg,
         borderWidth: 1,
         borderColor: COLORS.border,
         padding: SPACING.md,
+        alignItems: 'center',
     },
-    cardText: { fontSize: 14, color: COLORS.textSecondary, lineHeight: 20 },
-})
+    emptyText: {
+        fontSize: 14,
+        color: COLORS.textSecondary,
+        textAlign: 'center',
+    },
+    errorBox: {
+        backgroundColor: COLORS.dangerSoft,
+        borderRadius: RADIUS.md,
+        borderWidth: 1,
+        borderColor: COLORS.danger,
+        padding: SPACING.sm,
+        marginBottom: SPACING.sm,
+    },
+    errorText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: COLORS.danger,
+    },
+});
