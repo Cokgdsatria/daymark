@@ -8,14 +8,30 @@ import React, {
     useState,
 } from 'react';
 import { Session, User } from '@supabase/supabase-js';
+import {
+    getBiometricPreference,
+    isBiometricAvailable,
+    promptBiometricUnlock,
+    setBiometricPreference,
+} from '../services/biometric';
+import { fetchMyProfile, UserProfile } from '../services/profileService';
 import { supabase } from '../services/supabase';
 
 type AuthContextValue = {
     session: Session | null;
     user: User | null;
+    profile: UserProfile | null;
+    isLoadingProfile: boolean;
+    profileError: string | null;
     isInitializing: boolean;
+    isBiometricLocked: boolean;
+    biometricEnabled: boolean;
+    biometricSupported: boolean;
     sessionNotice: string | null;
     clearSessionNotice: () => void;
+    unlockWithBiometrics: () => Promise<boolean>;
+    toggleBiometricLock: (enabled: boolean) => Promise<void>;
+    refreshProfile: () => Promise<void>;
     signIn: (email: string, password: string) => Promise<{ error: string | null }>;
     signUp: (
         displayName: string,
@@ -48,8 +64,16 @@ function mapAuthError(rawMessage: string): string {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-    const [session, setSession] = useState<Session |null>(null);
+    const [session, setSession] = useState<Session | null>(null);
+    const [profile, setProfile] = useState<UserProfile | null>(null);
+    const [isLoadingProfile, setIsLoadingProfile] = useState(false);    
+    const [profileError, setProfileError] = useState<string | null>(null);
+
+    
     const [isInitializing, setIsInitializing] = useState(true);
+    const [biometricSupported, setBiometricSupported] = useState(false);
+    const [biometricEnabled, setBiometricEnabled] = useState(true);
+    const [isBiometricLocked, setIsBiometricLocked] = useState(false);
     const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
     const hadSessionRef = useRef(false);
@@ -58,10 +82,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         let isMounted = true;
 
-        supabase.auth.getSession().then(({ data }) => {
+        Promise.all([
+            supabase.auth.getSession(),
+            isBiometricAvailable(),
+            getBiometricPreference(),
+        ]).then(([sessionRes, supported, prefEnabled]) => {
             if (!isMounted) return;
-            setSession(data.session);
-            hadSessionRef.current = Boolean(data.session);
+            const initialSession = sessionRes.data.session;
+            setSession(initialSession);
+            setBiometricSupported(supported);
+            setBiometricEnabled(prefEnabled);
+            hadSessionRef.current = Boolean(initialSession);
+
+            if (initialSession && supported && prefEnabled) {
+                setIsBiometricLocked(true);
+            }
             setIsInitializing(false);
         });
 
@@ -69,9 +104,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setSession(nextSession);
 
             if (event === 'SIGNED_OUT' && hadSessionRef.current && !manualSignOutRef.current) {
-                setSessionNotice('Sesi kamu sudah berakhir. Silahkan masuk kembali.');
+                setSessionNotice('Sesi kamu sudah berakhir. Silakan masuk kembali.');
             }
-            if (nextSession) {
+            if (!nextSession) {
+                setProfile(null);
+                setProfileError(null);
+                setIsBiometricLocked(false);
+            } else {
                 setSessionNotice(null);
             }
 
@@ -79,10 +118,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             manualSignOutRef.current = false;
         });
 
-        return () => {
-            isMounted = false;
+            return () => {
+                isMounted = false;
             listener.subscription.unsubscribe();
         };
+    }, []);
+
+    const refreshProfile = useCallback(async () => {
+        setIsLoadingProfile(true);
+        setProfileError(null);
+        try{
+            const data = await fetchMyProfile();
+            setProfile(data);
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Gagal memuat profile dari server.';
+            setProfileError(msg);
+        } finally {
+            setIsLoadingProfile(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (session && !isBiometricLocked) {
+            void refreshProfile();
+        }
+    }, [session, isBiometricLocked, refreshProfile]);
+
+    const unlockWithBiometrics = useCallback(async () => {
+        const ok = await promptBiometricUnlock();
+        if (ok) {
+            setIsBiometricLocked(false);
+        }
+        return ok;
+    }, []);
+    
+    const toggleBiometricLock = useCallback(async (enabled: boolean) => {
+        setBiometricEnabled(enabled);
+        await setBiometricPreference(enabled);
     }, []);
 
     const clearSessionNotice = useCallback(() => {
@@ -98,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (error) {
             return { error: mapAuthError(error.message) };
         }
+        setIsBiometricLocked(false);
         return { error: null };
     }, []);
 
@@ -113,6 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if(error) {
             return { error: mapAuthError(error.message), needsEmailConfirmation: false};
         }
+        setIsBiometricLocked(false);
         return {
             error: null,
             needsEmailConfirmation: data.session === null,
@@ -126,16 +200,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const value = useMemo<AuthContextValue>(
         () => ({
-        session,
-        user: session?.user ?? null,
-        isInitializing,
-        sessionNotice,
-        clearSessionNotice,
-        signIn,
-        signUp,
-        signOut,
+            session,
+            user: session?.user ?? null,
+            profile,
+            isLoadingProfile,
+            profileError,
+            isInitializing,
+            isBiometricLocked,
+            biometricEnabled,
+            biometricSupported,
+            sessionNotice,
+            clearSessionNotice,
+            unlockWithBiometrics,
+            toggleBiometricLock,
+            refreshProfile,
+            signIn,
+            signUp,
+            signOut,
         }),
-        [session, isInitializing, sessionNotice, clearSessionNotice, signIn, signUp, signOut]
+        [
+            session,
+            profile,
+            isLoadingProfile,
+            profileError,
+            isInitializing,
+            isBiometricLocked,
+            biometricEnabled,
+            biometricSupported,
+            sessionNotice,
+            clearSessionNotice,
+            unlockWithBiometrics,
+            toggleBiometricLock,
+            refreshProfile,
+            signIn,
+            signUp,
+            signOut,
+        ]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
