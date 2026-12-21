@@ -1,3 +1,5 @@
+import { NavigatorScreenParams } from '@react-navigation/native';
+
 export type MainTabParamList = {
     Today: undefined;
     Plan: undefined;
@@ -14,7 +16,7 @@ export type MainTabParamList = {
 export type RootStackParamList = {
     Login: undefined;
     Register: undefined;
-    MainTabs: undefined;
+    MainTabs: NavigatorScreenParams<MainTabParamList> | undefined ;
     AddTask: { taskId?: string } | undefined;
     Settings: undefined;
 };
