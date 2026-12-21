@@ -11,10 +11,13 @@ import {
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { CalendarModal } from '../components/CalendarModal';
 import { CategoryFilter, CategoryFilterBar } from '../components/CategoryFilterBar';
 import { ScreenShell } from '../components/ScreenShell';
+import { TaskActionSheet } from '../components/TaskActionSheet';
 import { TaskCard } from '../components/TaskCard';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { useTaskActions } from '../hooks/useTaskActions';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import {
     fetchTasksByDate,
@@ -103,6 +106,12 @@ export function PlanScreen({ navigation }: Props) {
         }
     }, [loadTasks]);
 
+    const actions = useTaskActions({
+        tasks,
+        setTasks,
+        onReload: handleRefresh,
+    });
+
     const { priorities, supporting } = useMemo(() => {
         const filtered =
             selectedCategory === 'Semua'
@@ -122,6 +131,8 @@ export function PlanScreen({ navigation }: Props) {
         [navigation]
     );
 
+    const moveFlags = actions.getPriorityMoveFlags(actions.actionSheetTask);
+
     return (
         <ScreenShell
             headerSubtitle="RENCANA HARIMU"
@@ -136,7 +147,10 @@ export function PlanScreen({ navigation }: Props) {
                         return (
                             <Pressable
                                 key={opt.key}
-                                onPress={() => setScope(opt.key)}
+                                onPress={() => {
+                                    actions.clearSwapSource();
+                                    setScope(opt.key)
+                                }}
                                 style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                             >
                                 <Text
@@ -153,7 +167,9 @@ export function PlanScreen({ navigation }: Props) {
                     style={styles.addButton}
                     onPress={() => navigation.navigate('AddTask')}
                 >
-                    <Text style={styles.addButtonText}>+ TAMBAH</Text>
+                    <Text style={styles.addButtonText}>
+                        + TAMBAH
+                    </Text>
                 </Pressable>
             </View>
 
@@ -164,6 +180,18 @@ export function PlanScreen({ navigation }: Props) {
                     onSelect={setSelectedCategory}
                 />
             </View>
+
+            {actions.swapSourceTask ? (
+                <View style={styles.swapBanner}>
+                    <Text style={styles.swapBannerText}>
+                        Mode Tukar: Pilih "Tukar Prioritas" pada Aktivitas Pendukung untuk
+                        menggantikan "{actions.swapSourceTask.title}".
+                    </Text>
+                    <Pressable onPress={actions.clearSwapSource}>
+                        <Text style={styles.swapCancelText}>Batal</Text>
+                    </Pressable>
+                </View>
+            ) : null}
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -202,7 +230,12 @@ export function PlanScreen({ navigation }: Props) {
                                         key={task.id}
                                         task={task}
                                         showDate={scope === 'week'}
+                                        isSwapSource={actions.swapSourceTask?.id === task.id}
+                                        onToggleDone={actions.handleToggleDone}
                                         onPressFocus={handlePressFocus}
+                                        onPressSwap={actions.handleSwapPress}
+                                        onPressRescheduleTomorrow={actions.handleRescheduleTomorrow}
+                                        onPressMore={actions.setActionSheetTask}
                                     />
                                 ))}
                             </>
@@ -218,7 +251,11 @@ export function PlanScreen({ navigation }: Props) {
                                         key={task.id}
                                         task={task}
                                         showDate={scope === 'week'}
+                                        isSwapTargetMode={Boolean(actions.swapSourceTask)}
+                                        onToggleDone={actions.handleToggleDone}
                                         onPressFocus={handlePressFocus}
+                                        onPressSwap={actions.handleSwapPress}
+                                        onPressMore={actions.setActionSheetTask}
                                     />
                                 ))}
                             </>
@@ -226,6 +263,32 @@ export function PlanScreen({ navigation }: Props) {
                     </>
                 )}
             </ScrollView>
+
+            <TaskActionSheet
+                task={actions.actionSheetTask}
+                canMoveUp={moveFlags.canMoveUp}
+                canMoveDown={moveFlags.canMoveDown}
+                onClose={() => actions.setActionSheetTask(null)}
+                onEdit={(t) => navigation.navigate('AddTask', { taskId: t.id })}
+                onMoveUp={(t) => void actions.handleMovePriority(t, 'up')}
+                onMoveDown={(t) => void actions.handleMovePriority(t, 'down')}
+                onReschedulePickDate={(t) => actions.setRescheduleTarget(t)}
+                onDelete={actions.handleDeleteTask}
+            />
+
+            <CalendarModal
+                visible={Boolean(actions.rescheduleTarget)}
+                selectedDate={
+                    actions.rescheduleTarget?.planned_date.slice(0, 10) ?? getTodayDateString()
+                }
+                title="Pindahkan ke Tanggal"
+                onSelectDate={(ymd) => {
+                    if (actions.rescheduleTarget) {
+                        void actions.handleRescheduleDate(actions.rescheduleTarget, ymd);
+                    }
+                }}
+                onClose={() => actions.setRescheduleTarget(null)}
+            />
         </ScreenShell>
     );
 }
@@ -281,9 +344,30 @@ const styles = StyleSheet.create({
     filterWrap: {
         marginBottom: SPACING.sm,
     },
-    scrollContent: {
-        paddingBottom: SPACING.lg,
+    swapBanner: {
+        backgroundColor: COLORS.yellowSoft,
+        borderWidth: 1,
+        borderColor: COLORS.orange,
+        borderRadius: RADIUS.md,
+        padding: SPACING.sm,
+        marginBottom: SPACING.sm,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
     },
+    swapBannerText: { 
+        flex: 1, 
+        fontSize: 12.5, 
+        fontWeight: '700', 
+        color: COLORS.textPrimary 
+    },
+    swapCancelText: { 
+        fontSize: 12.5, 
+        fontWeight: '800', 
+        color: COLORS.danger 
+    },
+    scrollContent: { paddingBottom: SPACING.lg },
     groupTitle: {
         fontSize: 13,
         fontWeight: '800',

@@ -12,10 +12,13 @@ import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { CalendarModal } from '../components/CalendarModal';
 import { ScreenShell } from '../components/ScreenShell';
+import { TaskActionSheet } from '../components/TaskActionSheet';
 import { TaskCard } from '../components/TaskCard';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
+import { useTaskActions } from '../hooks/useTaskActions';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { fetchTasksByDate, groupTasksByRole, Task } from '../services/taskService';
 import {
@@ -72,13 +75,21 @@ export function DashboardScreen({ navigation }: Props) {
         }, [loadTodayTasks])
     );
 
+    const reloadQuietly = useCallback(() => loadTodayTasks(true), [loadTodayTasks]);
+    const actions = useTaskActions({
+        tasks,
+        setTasks,
+        onReload: reloadQuietly,
+    });
+
     const { priorities, supporting, completedPriorityCount } = useMemo(
         () => groupTasksByRole(tasks),
         [tasks]
     );
 
     const nextFocusTask = useMemo(
-        () => priorities.find((t) => t.status !== 'selesai') ?? supporting.find((t) => t.status !== 'selesai'),
+        () => 
+            priorities.find((t) => t.status !== 'selesai') ?? supporting.find((t) => t.status !== 'selesai'),
         [priorities, supporting]
     );
 
@@ -98,6 +109,7 @@ export function DashboardScreen({ navigation }: Props) {
     );
 
     const progressPercent = Math.min(100, Math.round((completedPriorityCount / 3) * 100));
+    const moveFlags = actions.getPriorityMoveFlags(actions.actionSheetTask);
 
     return (
         <ScreenShell
@@ -133,7 +145,9 @@ export function DashboardScreen({ navigation }: Props) {
                 <View style={styles.progressCard}>
                     <View style={styles.progressHeader}>
                         <View>
-                            <Text style={styles.progressTitle}>Misi 3 Prioritas Hari Ini</Text>
+                            <Text style={styles.progressTitle}>
+                                Misi 3 Prioritas Hari Ini
+                            </Text>
                             <Text style={styles.progressSubtitle}>
                                 Fokus terarah tanpa rasa bersalah
                             </Text>
@@ -149,11 +163,29 @@ export function DashboardScreen({ navigation }: Props) {
                     </View>
                 </View>
 
+                {actions.swapSourceTask ? (
+                    <View style={styles.swapBanner}>
+                        <Text style={styles.swapBannerText}>
+                            Mode Tukar: Pilih "Tukar Prioritas" pada Aktivitas Pendukung untuk
+                            menggantikan "{actions.swapSourceTask.title}".
+                        </Text>
+                        <Pressable onPress={actions.clearSwapSource}>
+                            <Text style={styles.swapCancelText}>
+                                Batal
+                            </Text>
+                        </Pressable>
+                    </View>
+                ) : null}
+
                 {errorMsg ? (
                     <View style={styles.errorBox}>
-                        <Text style={styles.errorText}>{errorMsg}</Text>
+                        <Text style={styles.errorText}>
+                            {errorMsg}
+                        </Text>
                         <Pressable onPress={() => void loadTodayTasks(false)}>
-                            <Text style={styles.retryText}>Coba Muat Ulang</Text>
+                            <Text style={styles.retryText}>
+                                Coba Muat Ulang
+                            </Text>
                         </Pressable>
                     </View>
                 ) : null}
@@ -164,8 +196,12 @@ export function DashboardScreen({ navigation }: Props) {
                     <>
                         {/* Prioritas Utama (Maks 3) */}
                         <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>Prioritas Utama</Text>
-                            <Text style={styles.slotCount}>{priorities.length} / 3 Slot</Text>
+                            <Text style={styles.sectionTitle}>
+                                Prioritas Utama
+                            </Text>
+                            <Text style={styles.slotCount}>
+                                {priorities.length} / 3 Slot
+                            </Text>
                         </View>
 
                         {priorities.length === 0 ? (
@@ -177,7 +213,9 @@ export function DashboardScreen({ navigation }: Props) {
                                     style={styles.emptyBtn}
                                     onPress={() => navigation.navigate('AddTask')}
                                 >
-                                    <Text style={styles.emptyBtnText}>+ Tambah Niat Hari Ini</Text>
+                                    <Text style={styles.emptyBtnText}>
+                                        + Tambah Niat Hari Ini
+                                    </Text>
                                 </Pressable>
                             </View>
                         ) : (
@@ -185,15 +223,24 @@ export function DashboardScreen({ navigation }: Props) {
                                 <TaskCard
                                     key={task.id}
                                     task={task}
+                                    isSwapSource={actions.swapSourceTask?.id === task.id}
+                                    onToggleDone={actions.handleToggleDone}
                                     onPressFocus={handleStartFocus}
+                                    onPressSwap={actions.handleSwapPress}
+                                    onPressRescheduleTomorrow={actions.handleRescheduleTomorrow}
+                                    onPressMore={actions.setActionSheetTask}
                                 />
                             ))
                         )}
 
                         {/* Aktivitas Pendukung */}
                         <View style={[styles.sectionHeader, { marginTop: SPACING.md }]}>
-                            <Text style={styles.sectionTitle}>Aktivitas Pendukung</Text>
-                            <Text style={styles.slotCount}>{supporting.length} Tersedia</Text>
+                            <Text style={styles.sectionTitle}>
+                                Aktivitas Pendukung
+                            </Text>
+                            <Text style={styles.slotCount}>
+                                {supporting.length} Tersedia
+                            </Text>
                         </View>
 
                         {supporting.length === 0 ? (
@@ -207,7 +254,11 @@ export function DashboardScreen({ navigation }: Props) {
                                 <TaskCard
                                     key={task.id}
                                     task={task}
+                                    isSwapTargetMode={Boolean(actions.swapSourceTask)}
+                                    onToggleDone={actions.handleToggleDone}
                                     onPressFocus={handleStartFocus}
+                                    onPressSwap={actions.handleSwapPress}
+                                    onPressMore={actions.setActionSheetTask}
                                 />
                             ))
                         )}
@@ -217,12 +268,16 @@ export function DashboardScreen({ navigation }: Props) {
                 {/* Quick Start Focus Banner */}
                 <View style={styles.focusBanner}>
                     <View style={styles.focusBannerTop}>
-                        <Text style={styles.focusTag}>RUANG TENANG</Text>
+                        <Text style={styles.focusTag}>
+                            RUANG TENANG
+                        </Text>
                         <Text style={styles.focusDuration}>
                             {nextFocusTask ? `${nextFocusTask.planned_minutes} Menit` : '25 Menit'}
                         </Text>
                     </View>
-                    <Text style={styles.focusBannerTitle}>Siap Melangkah Santai?</Text>
+                    <Text style={styles.focusBannerTitle}>
+                        Siap Melangkah Santai?
+                    </Text>
                     <Text style={styles.focusBannerDesc}>
                         {nextFocusTask
                             ? `Mulai sesi fokus untuk agenda: "${nextFocusTask.title}"`
@@ -233,10 +288,36 @@ export function DashboardScreen({ navigation }: Props) {
                         onPress={() => handleStartFocus(nextFocusTask)}
                     >
                         <Ionicons name="play" size={16} color={COLORS.primaryDark} />
-                        <Text style={styles.focusBannerBtnText}>MULAI FOKUS SEKARANG</Text>
+                        <Text style={styles.focusBannerBtnText}>
+                            MULAI FOKUS SEKARANG
+                        </Text>
                     </Pressable>
                 </View>
             </ScrollView>
+
+            <TaskActionSheet
+                task={actions.actionSheetTask}
+                canMoveUp={moveFlags.canMoveUp}
+                canMoveDown={moveFlags.canMoveDown}
+                onClose={() => actions.setActionSheetTask(null)}
+                onEdit={(t) => navigation.navigate('AddTask', { taskId: t.id })}
+                onMoveUp={(t) => void actions.handleMovePriority(t, 'up')}
+                onMoveDown={(t) => void actions.handleMovePriority(t, 'down')}
+                onReschedulePickDate={(t) => actions.setRescheduleTarget(t)}
+                onDelete={actions.handleDeleteTask}
+            />
+
+            <CalendarModal
+                visible={Boolean(actions.rescheduleTarget)}
+                selectedDate={actions.rescheduleTarget?.planned_date.slice(0, 10) ?? todayStr}
+                title="Pindahkan ke Tanggal"
+                onSelectDate={(ymd) => {
+                    if (actions.rescheduleTarget) {
+                        void actions.handleRescheduleDate(actions.rescheduleTarget, ymd);
+                    }
+                }}
+                onClose={() => actions.setRescheduleTarget(null)}
+            />
         </ScreenShell>
     );
 }
@@ -323,6 +404,29 @@ const styles = StyleSheet.create({
         height: '100%',
         backgroundColor: COLORS.primary,
         borderRadius: RADIUS.pill,
+    },
+    swapBanner: {
+        backgroundColor: COLORS.yellowSoft,
+        borderWidth: 1,
+        borderColor: COLORS.orange,
+        borderRadius: RADIUS.md,
+        padding: SPACING.sm,
+        marginBottom: SPACING.md,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    swapBannerText: { 
+        flex: 1, 
+        fontSize: 12.5, 
+        fontWeight: '700', 
+        color: COLORS.textPrimary 
+    },
+    swapCancelText: { 
+        fontSize: 12.5, 
+        fontWeight: '800', 
+        color: COLORS.danger 
     },
     sectionHeader: {
         flexDirection: 'row',
