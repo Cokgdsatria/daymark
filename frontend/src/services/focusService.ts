@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import * as SecureStore from 'expo-secure-store';
 
 export type FocusSessionStatus  = 
     | 'sedang berjalan'
@@ -20,6 +21,19 @@ export type FocusSession = {
     updated_at: string;
 };
 
+export type ActiveFocusDraft = {
+    sessionId: string;
+    taskId: string;
+    taskTitle: string;
+    plannedMinutes: number;
+    totalSeconds: number;
+    remainingSeconds: number;
+    phase: 'running' | 'paused' | 'timeup';
+    endTimeMs: number | null;
+};
+
+const ACTIVE_FOCUS_DRAFT_KEY ='daymark_active_focus_draft';
+
 export async function startFocusSession(taskId: string): Promise<FocusSession> {
     const res = await apiClient.post<{ data: FocusSession }>('/api/v1/focus-sessions', {
         task_id: taskId,
@@ -33,4 +47,51 @@ Promise<FocusSession> {
         `/api/v1/focus-sessions/${sessionId}/pause`
     )
     return res.data;
+}
+
+export async function resumeFocusSession(sessionId: string): Promise<FocusSession> {
+    const res = await apiClient.post<{ data: FocusSession }>(
+        `/api/v1/focus-sessions/${sessionId}/resume`
+    );
+    return res.data;
+}
+
+export async function finishFocusSession(
+    sessionId: string,
+    options: { markTaskCompleted: boolean; finishEarly: boolean }
+): Promise<FocusSession> {
+    const res = await apiClient.post<{ data: FocusSession }>(
+        `/api/v1/focus-sessions/${sessionId}/finish`,
+        {
+            mark_task_completed: options.markTaskCompleted,
+            finish_early: options.finishEarly,
+        }
+    );
+    return res.data;
+}
+
+export async function saveActiveFocusDraft(draft: ActiveFocusDraft): Promise<void> {
+    try{
+        await SecureStore.setItemAsync(ACTIVE_FOCUS_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+        // Abaikan silently jika penyimpanan lokal sedang sibuk
+    }
+}
+
+export async function loadActiveFocusDraft(): Promise<ActiveFocusDraft | null> {
+    try {
+        const raw = await SecureStore.getItemAsync(ACTIVE_FOCUS_DRAFT_KEY);
+        if (!raw) return null;
+        return JSON.parse(raw) as ActiveFocusDraft;
+    } catch {
+        return null;
+    }
+}
+
+export async function clearActiveFocusDraft(): Promise<void> {
+    try {
+        await SecureStore.deleteItemAsync(ACTIVE_FOCUS_DRAFT_KEY);
+    } catch {
+        // Abaikan silently
+    }
 }

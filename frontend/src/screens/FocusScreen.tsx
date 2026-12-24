@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
+    AppState,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -13,12 +13,22 @@ import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { FinishSessionModal } from '../components/FinishSessionModal';
 import { FocusTimerRing } from '../components/FocusTimerRing';
 import { ScreenShell } from '../components/ScreenShell';
 import { TaskPickerModal } from '../components/TaskPickerModal';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { pauseFocusSession, startFocusSession } from '../services/focusService';
+import { ApiError } from '../services/apiClient';
+import {
+    clearActiveFocusDraft,
+    finishFocusSession,
+    loadActiveFocusDraft,
+    pauseFocusSession,
+    resumeFocusSession,
+    saveActiveFocusDraft,
+    startFocusSession,
+} from '../services/focusService';
 import { fetchTasksByDate, Task } from '../services/taskService';
 import { getTodayDateString } from '../utils/date';
 
@@ -27,7 +37,7 @@ type Props = CompositeScreenProps<
     NativeStackScreenProps<RootStackParamList>
 >;
 
-type FocusPhase = 'idle' | 'running' | 'paused';
+type FocusPhase = 'idle' | 'running' | 'paused' | 'timeup';
 
 type SelectedTarget = {
     id: string;
@@ -41,10 +51,20 @@ const DURATION_PRESETS = [
     { minutes: 50, label: '50 MNT', sub: 'mendalam' },
 ];
 
+function formatDurationSummary(actualSeconds: number): string {
+    const safe = Math.max(0, Math.floor(actualSeconds));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    if (mins === 0) return `${secs} detik`;
+    if (secs === 0) return `${mins} menit`;
+    return `${mins} menit ${secs} detik`;
+}
+
 export function FocusScreen({ navigation, route }: Props) {
     const [todayTasks, setTodayTasks] = useState<Task[]>([]);
     const [isLoadingTasks, setIsLoadingTasks] = useState(false);
     const [pickerVisible, setPickerVisible] = useState(false);
+    const [finishModalVisible, setFinishModalVisible] = useState(false);
 
     const [selectedTask, setSelectedTask] = useState<SelectedTarget | null>(null);
     const [durationMode, setDurationMode] = useState<'preset' | 'custom'>('preset');
@@ -58,8 +78,10 @@ export function FocusScreen({ navigation, route }: Props) {
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [summaryMsg, setSummaryMsg] = useState<string | null>(null);
 
     const endTimeRef = useRef<number | null>(null);
+    const restoredRef = useRef(false);
 
     const applyMinutes = useCallback((mins: number) => {
         const safeMins = Math.max(1, Math.min(180, mins));
@@ -72,6 +94,68 @@ export function FocusScreen({ navigation, route }: Props) {
         }
         setTotalSeconds(safeMins * 60);
         setRemainingSeconds(safeMins * 60);
+    }, []);
+
+    const loadTodayTasks = useCallback(async () => {
+        setIsLoadingTasks(true);
+        try {
+            const list = await fetchTasksByDate(getTodayDateString());
+            setTodayTasks(list);
+        } catch {
+            // Abaikan silently saat background refresh daftar tugas
+        } finally {
+            setIsLoadingTasks(false);
+        }
+    }, []);
+
+    // Pulihkan sesi aktif dari SecureStore jika aplikasi sempat tertutup paksa
+    useEffect(() => {
+        if (restoredRef.current) return;
+        restoredRef.current = true;
+
+        void loadActiveFocusDraft().then((draft) => {
+            if (!draft) return;
+
+            setSelectedTask({
+                id: draft.taskId,
+                title: draft.taskTitle,
+                plannedMinutes: draft.plannedMinutes,
+            });
+            setActiveSessionId(draft.sessionId);
+            setTotalSeconds(draft.totalSeconds);
+
+            const mins = Math.max(1, Math.round(draft.totalSeconds / 60));
+            if ([15, 25, 50].includes(mins)) {
+                setDurationMode('preset');
+                setSelectedMinutes(mins);
+            } else {
+                setDurationMode('custom');
+                setCustomMinutesText(String(mins));
+            }
+
+            if (draft.phase === 'running' && draft.endTimeMs !== null) {
+                const left = Math.max(0, Math.ceil((draft.endTimeMs - Date.now()) / 1000));
+                if (left <= 0) {
+                    endTimeRef.current = null;
+                    setRemainingSeconds(0);
+                    setPhase('timeup');
+                    setFinishModalVisible(true);
+                } else {
+                    endTimeRef.current = draft.endTimeMs;
+                    setRemainingSeconds(left);
+                    setPhase('running');
+                }
+            } else if (draft.phase === 'timeup') {
+                endTimeRef.current = null;
+                setRemainingSeconds(0);
+                setPhase('timeup');
+                setFinishModalVisible(true);
+            } else {
+                endTimeRef.current = null;
+                setRemainingSeconds(draft.remainingSeconds);
+                setPhase('paused');
+            }
+        });
     }, []);
 
     // Auto-isi target saat datang dari tombol "Fokus" atau "Simpan & Mulai Fokus"
@@ -87,45 +171,55 @@ export function FocusScreen({ navigation, route }: Props) {
         });
         applyMinutes(mins);
         setErrorMsg(null);
+        setSummaryMsg(null);
     }, [route.params, phase, applyMinutes]);
 
-    // Muat daftar tugas hari ini untuk TaskPickerModal
     useFocusEffect(
         useCallback(() => {
-            let isActive = true;
-            setIsLoadingTasks(true);
-            void fetchTasksByDate(getTodayDateString())
-                .then((list) => {
-                    if (isActive) setTodayTasks(list);
-                })
-                .catch(() => {
-                    // Abaikan silently saat background refresh daftar tugas
-                })
-                .finally(() => {
-                    if (isActive) setIsLoadingTasks(false);
-                });
-            return () => {
-                isActive = false;
-            };
-        }, [])
+            void loadTodayTasks();
+        }, [loadTodayTasks])
     );
 
-    // Hitung mundur berbasis timestamp (O(1), akurat & siap untuk AppState)
+    const syncRunningTimer = useCallback(() => {
+        if (endTimeRef.current === null) return;
+        const left = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
+        setRemainingSeconds(left);
+
+        if (left <= 0) {
+            endTimeRef.current = null;
+            setPhase('timeup');
+            setFinishModalVisible(true);
+            if (activeSessionId && selectedTask) {
+                void saveActiveFocusDraft({
+                    sessionId: activeSessionId,
+                    taskId: selectedTask.id,
+                    taskTitle: selectedTask.title,
+                    plannedMinutes: selectedTask.plannedMinutes,
+                    totalSeconds,
+                    remainingSeconds: 0,
+                    phase: 'timeup',
+                    endTimeMs: null,
+                });
+            }
+        }
+    }, [activeSessionId, selectedTask, totalSeconds]);
+
+    // Interval hitung mundur saat running
     useEffect(() => {
         if (phase !== 'running' || endTimeRef.current === null) return;
-
-        const timerId = setInterval(() => {
-            if (endTimeRef.current === null) return;
-            const left = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
-            setRemainingSeconds(left);
-            if (left <= 0) {
-                endTimeRef.current = null;
-                setPhase('paused');
-            }
-        }, 500);
-
+        const timerId = setInterval(syncRunningTimer, 500);
         return () => clearInterval(timerId);
-    }, [phase]);
+    }, [phase, syncRunningTimer]);
+
+    // Sinkronisasi akurat saat aplikasi kembali dari background / layar terkunci
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active' && phase === 'running') {
+                syncRunningTimer();
+            }
+        });
+        return () => subscription.remove();
+    }, [phase, syncRunningTimer]);
 
     const handleSelectTask = useCallback(
         (task: Task) => {
@@ -136,6 +230,7 @@ export function FocusScreen({ navigation, route }: Props) {
             });
             applyMinutes(task.planned_minutes);
             setErrorMsg(null);
+            setSummaryMsg(null);
         },
         [applyMinutes]
     );
@@ -174,15 +269,29 @@ export function FocusScreen({ navigation, route }: Props) {
         }
 
         setErrorMsg(null);
+        setSummaryMsg(null);
         setIsSubmitting(true);
         try {
             const session = await startFocusSession(selectedTask.id);
             const secs = effectiveMins * 60;
+            const endMs = Date.now() + secs * 1000;
+
             setActiveSessionId(session.id);
             setTotalSeconds(secs);
             setRemainingSeconds(secs);
-            endTimeRef.current = Date.now() + secs * 1000;
+            endTimeRef.current = endMs;
             setPhase('running');
+
+            await saveActiveFocusDraft({
+                sessionId: session.id,
+                taskId: selectedTask.id,
+                taskTitle: selectedTask.title,
+                plannedMinutes: selectedTask.plannedMinutes,
+                totalSeconds: secs,
+                remainingSeconds: secs,
+                phase: 'running',
+                endTimeMs: endMs,
+            });
         } catch (err) {
             const msg = err instanceof Error ? err.message : 'Gagal memulai sesi fokus.';
             setErrorMsg(msg);
@@ -192,17 +301,30 @@ export function FocusScreen({ navigation, route }: Props) {
     };
 
     const handlePause = async () => {
-        if (!activeSessionId) return;
+        if (!activeSessionId || !selectedTask) return;
         setErrorMsg(null);
         setIsSubmitting(true);
         try {
             await pauseFocusSession(activeSessionId);
-            if (endTimeRef.current !== null) {
-                const left = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
-                setRemainingSeconds(left);
-            }
+            const left =
+                endTimeRef.current !== null
+                    ? Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000))
+                    : remainingSeconds;
+
             endTimeRef.current = null;
+            setRemainingSeconds(left);
             setPhase('paused');
+
+            await saveActiveFocusDraft({
+                sessionId: activeSessionId,
+                taskId: selectedTask.id,
+                taskTitle: selectedTask.title,
+                plannedMinutes: selectedTask.plannedMinutes,
+                totalSeconds,
+                remainingSeconds: left,
+                phase: 'paused',
+                endTimeMs: null,
+            });
         } catch (err) {
             const msg = err instanceof Error ? err.message : 'Gagal menjeda sesi fokus.';
             setErrorMsg(msg);
@@ -211,11 +333,82 @@ export function FocusScreen({ navigation, route }: Props) {
         }
     };
 
-    const handleComingSoonTuesday = () => {
-        Alert.alert(
-            'Segera Hadir',
-            'Akan diaktifkan di Selasa, 8 Des (Lanjutkan & Selesaikan Sesi).'
-        );
+    const handleResume = async () => {
+        if (!activeSessionId || !selectedTask) return;
+        setErrorMsg(null);
+        setIsSubmitting(true);
+        try {
+            await resumeFocusSession(activeSessionId);
+            const endMs = Date.now() + remainingSeconds * 1000;
+            endTimeRef.current = endMs;
+            setPhase('running');
+
+            await saveActiveFocusDraft({
+                sessionId: activeSessionId,
+                taskId: selectedTask.id,
+                taskTitle: selectedTask.title,
+                plannedMinutes: selectedTask.plannedMinutes,
+                totalSeconds,
+                remainingSeconds,
+                phase: 'running',
+                endTimeMs: endMs,
+            });
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Gagal melanjutkan sesi fokus.';
+            setErrorMsg(msg);
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const handleConfirmFinish = async (options: {
+        markTaskCompleted: boolean;
+        finishEarly: boolean;
+    }) => {
+        if (!activeSessionId) return;
+        setErrorMsg(null);
+        setIsSubmitting(true);
+        try {
+            const finished = await finishFocusSession(activeSessionId, options);
+            await clearActiveFocusDraft();
+
+            endTimeRef.current = null;
+            setFinishModalVisible(false);
+            setActiveSessionId(null);
+            setPhase('idle');
+            setRemainingSeconds(totalSeconds);
+
+            const durationText = formatDurationSummary(finished.actual_seconds);
+            if (options.finishEarly) {
+                setSummaryMsg(
+                    `Sesi diakhiri lebih awal (${durationText} tercatat). Istirahat sejenak, kamu tetap hebat!`
+                );
+            } else if (options.markTaskCompleted) {
+                setSummaryMsg(
+                    `Sesi selesai (${durationText} tercatat) dan tugas ditandai selesai!`
+                );
+                setSelectedTask(null);
+            } else {
+                setSummaryMsg(
+                    `Sesi selesai (${durationText} tercatat). Tugas tetap aktif untuk sesi berikutnya.`
+                );
+            }
+
+            void loadTodayTasks();
+        } catch (err) {
+            if (err instanceof ApiError && (err.status === 404 || err.status === 400)) {
+                await clearActiveFocusDraft();
+                endTimeRef.current = null;
+                setFinishModalVisible(false);
+                setActiveSessionId(null);
+                setPhase('idle');
+                setRemainingSeconds(totalSeconds);
+            }
+            const msg = err instanceof Error ? err.message : 'Gagal menyelesaikan sesi fokus.';
+            setErrorMsg(msg);
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     const statusLabel =
@@ -223,7 +416,9 @@ export function FocusScreen({ navigation, route }: Props) {
             ? 'Irama terjaga!'
             : phase === 'paused'
               ? 'Sesi dijeda sejenak'
-              : 'Siap memulai fokus';
+              : phase === 'timeup'
+                ? 'Waktu fokus tercapai!'
+                : 'Siap memulai fokus';
 
     const isLocked = phase !== 'idle';
 
@@ -256,6 +451,13 @@ export function FocusScreen({ navigation, route }: Props) {
                     )}
                 </Pressable>
 
+                {summaryMsg ? (
+                    <View style={styles.summaryBox}>
+                        <Ionicons name="checkmark-circle" size={18} color={COLORS.primaryDark} />
+                        <Text style={styles.summaryText}>{summaryMsg}</Text>
+                    </View>
+                ) : null}
+
                 {errorMsg ? (
                     <View style={styles.errorBox}>
                         <Text style={styles.errorText}>{errorMsg}</Text>
@@ -268,7 +470,7 @@ export function FocusScreen({ navigation, route }: Props) {
                         remainingSeconds={remainingSeconds}
                         totalSeconds={totalSeconds}
                         statusLabel={statusLabel}
-                        phase={phase}
+                        phase={phase === 'timeup' ? 'paused' : phase}
                     />
                 </View>
 
@@ -373,34 +575,65 @@ export function FocusScreen({ navigation, route }: Props) {
                         )}
                     </Pressable>
                 ) : phase === 'running' ? (
-                    <Pressable
-                        style={[styles.pauseBtn, isSubmitting && styles.disabledOpacity]}
-                        onPress={() => void handlePause()}
-                        disabled={isSubmitting}
-                    >
-                        {isSubmitting ? (
-                            <ActivityIndicator color={COLORS.textPrimary} />
-                        ) : (
-                            <>
-                                <Ionicons name="pause" size={18} color={COLORS.textPrimary} />
-                                <Text style={styles.pauseBtnText}>JEDA</Text>
-                            </>
-                        )}
-                    </Pressable>
-                ) : (
-                    <View style={styles.pausedRow}>
-                        <Pressable style={styles.pauseBtnFlex} onPress={handleComingSoonTuesday}>
-                            <Ionicons name="play" size={16} color={COLORS.textPrimary} />
-                            <Text style={styles.pauseBtnText}>LANJUTKAN</Text>
-                        </Pressable>
+                    <View style={styles.actionRow}>
                         <Pressable
-                            style={styles.primaryBtnFlex}
-                            onPress={handleComingSoonTuesday}
+                            style={[styles.pauseBtnFlex, isSubmitting && styles.disabledOpacity]}
+                            onPress={() => void handlePause()}
+                            disabled={isSubmitting}
+                        >
+                            {isSubmitting ? (
+                                <ActivityIndicator color={COLORS.textPrimary} />
+                            ) : (
+                                <>
+                                    <Ionicons name="pause" size={17} color={COLORS.textPrimary} />
+                                    <Text style={styles.pauseBtnText}>JEDA</Text>
+                                </>
+                            )}
+                        </Pressable>
+
+                        <Pressable
+                            style={[styles.primaryBtnFlex, isSubmitting && styles.disabledOpacity]}
+                            onPress={() => setFinishModalVisible(true)}
+                            disabled={isSubmitting}
                         >
                             <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
                             <Text style={styles.primaryBtnText}>SELESAIKAN</Text>
                         </Pressable>
                     </View>
+                ) : phase === 'paused' ? (
+                    <View style={styles.actionRow}>
+                        <Pressable
+                            style={[styles.pauseBtnFlex, isSubmitting && styles.disabledOpacity]}
+                            onPress={() => void handleResume()}
+                            disabled={isSubmitting}
+                        >
+                            {isSubmitting ? (
+                                <ActivityIndicator color={COLORS.textPrimary} />
+                            ) : (
+                                <>
+                                    <Ionicons name="play" size={16} color={COLORS.textPrimary} />
+                                    <Text style={styles.pauseBtnText}>LANJUTKAN</Text>
+                                </>
+                            )}
+                        </Pressable>
+
+                        <Pressable
+                            style={[styles.primaryBtnFlex, isSubmitting && styles.disabledOpacity]}
+                            onPress={() => setFinishModalVisible(true)}
+                            disabled={isSubmitting}
+                        >
+                            <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                            <Text style={styles.primaryBtnText}>SELESAIKAN</Text>
+                        </Pressable>
+                    </View>
+                ) : (
+                    <Pressable
+                        style={styles.primaryBtn}
+                        onPress={() => setFinishModalVisible(true)}
+                    >
+                        <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                        <Text style={styles.primaryBtnText}>SELESAIKAN SESI</Text>
+                    </Pressable>
                 )}
 
                 {/* Kartu Pesan Tenang */}
@@ -424,6 +657,15 @@ export function FocusScreen({ navigation, route }: Props) {
                 isLoading={isLoadingTasks}
                 onSelect={handleSelectTask}
                 onClose={() => setPickerVisible(false)}
+            />
+
+            <FinishSessionModal
+                visible={finishModalVisible}
+                taskTitle={selectedTask?.title ?? 'Tugas Fokus'}
+                isTimeUp={phase === 'timeup'}
+                isSubmitting={isSubmitting}
+                onFinish={(opts) => void handleConfirmFinish(opts)}
+                onClose={() => setFinishModalVisible(false)}
             />
         </ScreenShell>
     );
@@ -459,6 +701,24 @@ const styles = StyleSheet.create({
         fontSize: 11.5,
         fontWeight: '700',
         color: COLORS.textSecondary,
+    },
+    summaryBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: COLORS.primarySoft,
+        borderWidth: 1,
+        borderColor: COLORS.primaryBorder,
+        borderRadius: RADIUS.md,
+        padding: SPACING.sm,
+        marginBottom: SPACING.sm,
+    },
+    summaryText: {
+        flex: 1,
+        fontSize: 12.5,
+        fontWeight: '700',
+        color: COLORS.primaryDark,
+        lineHeight: 18,
     },
     errorBox: {
         backgroundColor: COLORS.dangerSoft,
@@ -569,20 +829,6 @@ const styles = StyleSheet.create({
         fontWeight: '800',
         letterSpacing: 0.4,
     },
-    pauseBtn: {
-        marginTop: SPACING.xs,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        backgroundColor: COLORS.surface,
-        borderWidth: 1.5,
-        borderColor: COLORS.border,
-        borderBottomWidth: 4,
-        borderBottomColor: '#CBD5E1',
-        borderRadius: RADIUS.md,
-        paddingVertical: 15,
-    },
     pauseBtnFlex: {
         flex: 1,
         flexDirection: 'row',
@@ -603,7 +849,7 @@ const styles = StyleSheet.create({
         fontWeight: '800',
         letterSpacing: 0.4,
     },
-    pausedRow: {
+    actionRow: {
         marginTop: SPACING.xs,
         flexDirection: 'row',
         gap: 10,
