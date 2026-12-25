@@ -32,7 +32,15 @@ export type ActiveFocusDraft = {
     endTimeMs: number | null;
 };
 
+export type DailyFocusProgress = {
+    date: string;
+    focusSeconds: number;
+    sessionCount: number;
+};
+
 const ACTIVE_FOCUS_DRAFT_KEY ='daymark_active_focus_draft';
+const DAILY_FOCUS_PROGRESS_KEY = 'daymark_daily_focus_progress';
+const CALM_AUTO_PREF_KEY ='daymark_calm_auto_enabled';
 
 export async function startFocusSession(taskId: string): Promise<FocusSession> {
     const res = await apiClient.post<{ data: FocusSession }>('/api/v1/focus-sessions', {
@@ -91,6 +99,60 @@ export async function loadActiveFocusDraft(): Promise<ActiveFocusDraft | null> {
 export async function clearActiveFocusDraft(): Promise<void> {
     try {
         await SecureStore.deleteItemAsync(ACTIVE_FOCUS_DRAFT_KEY);
+    } catch {
+        // Abaikan silently
+    }
+}
+
+export async function loadDailyFocusProgress(todayYmd: string): Promise<DailyFocusProgress> {
+    try{
+        const raw = await SecureStore.getItemAsync(DAILY_FOCUS_PROGRESS_KEY);
+        if (!raw) {
+            return { date: todayYmd, focusSeconds: 0, sessionCount: 0};
+        }
+        const parsed = JSON.parse(raw) as DailyFocusProgress;
+        if (parsed.date !== todayYmd) {
+            return {
+                date: todayYmd, focusSeconds: 0, sessionCount: 0
+            };
+        }
+        return parsed;
+    } catch{
+        return { date: todayYmd, focusSeconds: 0, sessionCount: 0 };
+    }
+}
+
+export async function recordDailyFocusProgress(
+    todayYmd: string,
+    addedSeconds: number
+) : Promise<DailyFocusProgress> {
+    const current = await loadDailyFocusProgress(todayYmd);
+    const next: DailyFocusProgress = {
+        date: todayYmd,
+        focusSeconds: current.focusSeconds + Math.max(0, Math.floor(addedSeconds)),
+        sessionCount: current.sessionCount + 1,
+    };
+    try{
+        await SecureStore.setItemAsync(DAILY_FOCUS_PROGRESS_KEY, JSON.stringify(next));
+    } catch{
+
+    }
+    return next
+}
+
+export async function getCalmAutoPreference(): Promise<boolean> {
+    try {
+        const saved = await SecureStore.getItemAsync(CALM_AUTO_PREF_KEY);
+        if (saved === null) return true;
+        return saved === 'true';
+    } catch {
+        return true;
+    }
+}
+
+export async function setCalmAutoPreference(enabled: boolean): Promise<void> {
+    try {
+        await SecureStore.setItemAsync(CALM_AUTO_PREF_KEY, enabled ? 'true' : 'false');
     } catch {
         // Abaikan silently
     }

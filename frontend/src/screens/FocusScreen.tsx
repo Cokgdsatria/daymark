@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     AppState,
     Pressable,
     ScrollView,
     StyleSheet,
+    Switch,
     Text,
     TextInput,
     View,
@@ -13,6 +14,8 @@ import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { CalmSessionModal } from '../components/CalmSessionModal';
+import { DailyFocusProgressCard } from '../components/DailyFocusProgressCard';
 import { FinishSessionModal } from '../components/FinishSessionModal';
 import { FocusTimerRing } from '../components/FocusTimerRing';
 import { ScreenShell } from '../components/ScreenShell';
@@ -22,11 +25,16 @@ import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { ApiError } from '../services/apiClient';
 import {
     clearActiveFocusDraft,
+    DailyFocusProgress,
     finishFocusSession,
+    getCalmAutoPreference,
     loadActiveFocusDraft,
+    loadDailyFocusProgress,
     pauseFocusSession,
+    recordDailyFocusProgress,
     resumeFocusSession,
     saveActiveFocusDraft,
+    setCalmAutoPreference,
     startFocusSession,
 } from '../services/focusService';
 import { fetchTasksByDate, Task } from '../services/taskService';
@@ -61,10 +69,20 @@ function formatDurationSummary(actualSeconds: number): string {
 }
 
 export function FocusScreen({ navigation, route }: Props) {
+    const todayStr = getTodayDateString();
+
     const [todayTasks, setTodayTasks] = useState<Task[]>([]);
     const [isLoadingTasks, setIsLoadingTasks] = useState(false);
     const [pickerVisible, setPickerVisible] = useState(false);
     const [finishModalVisible, setFinishModalVisible] = useState(false);
+    const [calmModeVisible, setCalmModeVisible] = useState(false);
+    const [autoCalmMode, setAutoCalmMode] = useState(true);
+
+    const [dailyProgress, setDailyProgress] = useState<DailyFocusProgress>({
+        date: todayStr,
+        focusSeconds: 0,
+        sessionCount: 0,
+    });
 
     const [selectedTask, setSelectedTask] = useState<SelectedTarget | null>(null);
     const [durationMode, setDurationMode] = useState<'preset' | 'custom'>('preset');
@@ -108,12 +126,19 @@ export function FocusScreen({ navigation, route }: Props) {
         }
     }, []);
 
-    // Pulihkan sesi aktif dari SecureStore jika aplikasi sempat tertutup paksa
+    // Muat preferensi Mode Tenang, progres harian, & pulihkan sesi aktif jika sempat force-close
     useEffect(() => {
         if (restoredRef.current) return;
         restoredRef.current = true;
 
-        void loadActiveFocusDraft().then((draft) => {
+        void Promise.all([
+            loadActiveFocusDraft(),
+            loadDailyFocusProgress(getTodayDateString()),
+            getCalmAutoPreference(),
+        ]).then(([draft, progress, calmPref]) => {
+            setDailyProgress(progress);
+            setAutoCalmMode(calmPref);
+
             if (!draft) return;
 
             setSelectedTask({
@@ -139,16 +164,19 @@ export function FocusScreen({ navigation, route }: Props) {
                     endTimeRef.current = null;
                     setRemainingSeconds(0);
                     setPhase('timeup');
+                    setCalmModeVisible(false);
                     setFinishModalVisible(true);
                 } else {
                     endTimeRef.current = draft.endTimeMs;
                     setRemainingSeconds(left);
                     setPhase('running');
+                    if (calmPref) setCalmModeVisible(true);
                 }
             } else if (draft.phase === 'timeup') {
                 endTimeRef.current = null;
                 setRemainingSeconds(0);
                 setPhase('timeup');
+                setCalmModeVisible(false);
                 setFinishModalVisible(true);
             } else {
                 endTimeRef.current = null;
@@ -220,6 +248,20 @@ export function FocusScreen({ navigation, route }: Props) {
         });
         return () => subscription.remove();
     }, [phase, syncRunningTimer]);
+
+    const completedTasksCount = useMemo(() => {
+        let count = 0;
+        for (const t of todayTasks) {
+            if (t.status === 'selesai') count += 1;
+        }
+        return count;
+    }, [todayTasks]);
+
+    const handleToggleAutoCalm = useCallback((value: boolean) => {
+        setAutoCalmMode(value);
+        void setCalmAutoPreference(value);
+    }, []);
+
 
     const handleSelectTask = useCallback(
         (task: Task) => {
@@ -360,6 +402,11 @@ export function FocusScreen({ navigation, route }: Props) {
             setIsSubmitting(false);
         }
     };
+
+    const handleRequestFinish = useCallback(() => {
+        setCalmModeVisible(false);
+        setFinishModalVisible(true);
+    }, []);
 
     const handleConfirmFinish = async (options: {
         markTaskCompleted: boolean;
@@ -558,6 +605,22 @@ export function FocusScreen({ navigation, route }: Props) {
                     </View>
                 ) : null}
 
+                {/* Toggle Otomatis Mode Sesi Tenang */}
+                <View style={styles.calmToggleRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={styles.calmToggleTitle}>Mode Sesi Tenang Otomatis</Text>
+                        <Text style={styles.calmToggleDesc}>
+                            Tutup menu lain selama timer berjalan agar minim distraksi.
+                        </Text>
+                    </View>
+                    <Switch
+                        value={autoCalmMode}
+                        onValueChange={handleToggleAutoCalm}
+                        trackColor={{ false: COLORS.border, true: COLORS.primaryBorder }}
+                        thumbColor={autoCalmMode ? COLORS.primary : '#FFFFFF'}
+                    />
+                </View>
+
                 {/* Tombol Aksi Utama */}
                 {phase === 'idle' ? (
                     <Pressable
@@ -575,66 +638,100 @@ export function FocusScreen({ navigation, route }: Props) {
                         )}
                     </Pressable>
                 ) : phase === 'running' ? (
-                    <View style={styles.actionRow}>
-                        <Pressable
-                            style={[styles.pauseBtnFlex, isSubmitting && styles.disabledOpacity]}
-                            onPress={() => void handlePause()}
-                            disabled={isSubmitting}
-                        >
-                            {isSubmitting ? (
-                                <ActivityIndicator color={COLORS.textPrimary} />
-                            ) : (
-                                <>
-                                    <Ionicons name="pause" size={17} color={COLORS.textPrimary} />
-                                    <Text style={styles.pauseBtnText}>JEDA</Text>
-                                </>
-                            )}
-                        </Pressable>
+                    <>
+                        <View style={styles.actionRow}>
+                            <Pressable
+                                style={[styles.pauseBtnFlex, isSubmitting && styles.disabledOpacity]}
+                                onPress={() => void handlePause()}
+                                disabled={isSubmitting}
+                            >
+                                {isSubmitting ? (
+                                    <ActivityIndicator color={COLORS.textPrimary} />
+                                ) : (
+                                    <>
+                                        <Ionicons name="pause" size={17} color={COLORS.textPrimary} />
+                                        <Text style={styles.pauseBtnText}>JEDA</Text>
+                                    </>
+                                )}
+                            </Pressable>
+
+                            <Pressable
+                                style={[
+                                    styles.primaryBtnFlex,
+                                    isSubmitting && styles.disabledOpacity,
+                                ]}
+                                onPress={handleRequestFinish}
+                                disabled={isSubmitting}
+                            >
+                                <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                                <Text style={styles.primaryBtnText}>SELESAIKAN</Text>
+                            </Pressable>
+                        </View>
 
                         <Pressable
-                            style={[styles.primaryBtnFlex, isSubmitting && styles.disabledOpacity]}
-                            onPress={() => setFinishModalVisible(true)}
-                            disabled={isSubmitting}
+                            style={styles.enterCalmBtn}
+                            onPress={() => setCalmModeVisible(true)}
                         >
-                            <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                            <Text style={styles.primaryBtnText}>SELESAIKAN</Text>
+                            <Ionicons name="expand-outline" size={15} color={COLORS.blue} />
+                            <Text style={styles.enterCalmText}>Buka Mode Sesi Tenang</Text>
                         </Pressable>
-                    </View>
+                    </>
                 ) : phase === 'paused' ? (
-                    <View style={styles.actionRow}>
-                        <Pressable
-                            style={[styles.pauseBtnFlex, isSubmitting && styles.disabledOpacity]}
-                            onPress={() => void handleResume()}
-                            disabled={isSubmitting}
-                        >
-                            {isSubmitting ? (
-                                <ActivityIndicator color={COLORS.textPrimary} />
-                            ) : (
-                                <>
-                                    <Ionicons name="play" size={16} color={COLORS.textPrimary} />
-                                    <Text style={styles.pauseBtnText}>LANJUTKAN</Text>
-                                </>
-                            )}
-                        </Pressable>
+                    <>
+                        <View style={styles.actionRow}>
+                            <Pressable
+                                style={[styles.pauseBtnFlex, isSubmitting && styles.disabledOpacity]}
+                                onPress={() => void handleResume()}
+                                disabled={isSubmitting}
+                            >
+                                {isSubmitting ? (
+                                    <ActivityIndicator color={COLORS.textPrimary} />
+                                ) : (
+                                    <>
+                                        <Ionicons name="play" size={16} color={COLORS.textPrimary} />
+                                        <Text style={styles.pauseBtnText}>LANJUTKAN</Text>
+                                    </>
+                                )}
+                            </Pressable>
+
+                            <Pressable
+                                style={[
+                                    styles.primaryBtnFlex,
+                                    isSubmitting && styles.disabledOpacity,
+                                ]}
+                                onPress={handleRequestFinish}
+                                disabled={isSubmitting}
+                            >
+                                <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                                <Text style={styles.primaryBtnText}>SELESAIKAN</Text>
+                            </Pressable>
+                        </View>
 
                         <Pressable
-                            style={[styles.primaryBtnFlex, isSubmitting && styles.disabledOpacity]}
-                            onPress={() => setFinishModalVisible(true)}
-                            disabled={isSubmitting}
+                            style={styles.enterCalmBtn}
+                            onPress={() => setCalmModeVisible(true)}
                         >
-                            <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                            <Text style={styles.primaryBtnText}>SELESAIKAN</Text>
+                            <Ionicons name="expand-outline" size={15} color={COLORS.blue} />
+                            <Text style={styles.enterCalmText}>Buka Mode Sesi Tenang</Text>
                         </Pressable>
-                    </View>
+                    </>
                 ) : (
                     <Pressable
                         style={styles.primaryBtn}
-                        onPress={() => setFinishModalVisible(true)}
+                        onPress={handleRequestFinish}
                     >
                         <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
                         <Text style={styles.primaryBtnText}>SELESAIKAN SESI</Text>
                     </Pressable>
                 )}
+
+                {/* Indikator Progres Fokus Harian */}
+                <DailyFocusProgressCard
+                    focusSeconds={dailyProgress.focusSeconds}
+                    sessionCount={dailyProgress.sessionCount}
+                    completedTasksCount={completedTasksCount}
+                    totalTasksCount={todayTasks.length}
+                />
 
                 {/* Kartu Pesan Tenang */}
                 <View style={styles.calmCard}>
@@ -657,6 +754,19 @@ export function FocusScreen({ navigation, route }: Props) {
                 isLoading={isLoadingTasks}
                 onSelect={handleSelectTask}
                 onClose={() => setPickerVisible(false)}
+            />
+
+            <CalmSessionModal
+                visible={calmModeVisible && (phase === 'running' || phase === 'paused')}
+                taskTitle={selectedTask?.title ?? 'Tugas Fokus'}
+                phase={phase === 'paused' ? 'paused' : 'running'}
+                remainingSeconds={remainingSeconds}
+                totalSeconds={totalSeconds}
+                isSubmitting={isSubmitting}
+                onPause={() => void handlePause()}
+                onResume={() => void handleResume()}
+                onRequestFinish={handleRequestFinish}
+                onExitCalmMode={() => setCalmModeVisible(false)}
             />
 
             <FinishSessionModal
@@ -799,6 +909,28 @@ const styles = StyleSheet.create({
         fontWeight: '800',
         color: COLORS.textPrimary,
     },
+    calmToggleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: COLORS.surface,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+        borderRadius: RADIUS.md,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        marginBottom: SPACING.sm,
+    },
+    calmToggleTitle: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: COLORS.textPrimary,
+    },
+    calmToggleDesc: {
+        marginTop: 2,
+        fontSize: 11.5,
+        color: COLORS.textSecondary,
+    },
     primaryBtn: {
         marginTop: SPACING.xs,
         flexDirection: 'row',
@@ -854,11 +986,24 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         gap: 10,
     },
+    enterCalmBtn: {
+        marginTop: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 8,
+    },
+    enterCalmText: {
+        fontSize: 13,
+        fontWeight: '800',
+        color: COLORS.blue,
+    },
     disabledOpacity: {
         opacity: 0.55,
     },
     calmCard: {
-        marginTop: SPACING.md,
+        marginTop: SPACING.sm,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
