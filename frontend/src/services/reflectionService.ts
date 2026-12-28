@@ -33,3 +33,15 @@ export async function saveReflectionByDate(
         payload
     );
 }
+
+export async function fetchReflectionsByRange(
+    fromYmd: string,
+    toYmd: string
+): Promise<Reflection[]> {
+    const from = encodeURIComponent(fromYmd.slice(0, 10));
+    const to = encodeURIComponent(toYmd.slice(0, 10));
+    const res = await apiClient.get<{ data: Reflection[] }>(
+        `/api/v1/reflections?from=${from}&to=${to}`
+    );
+    return res.data ?? [];
+}

@@ -87,6 +87,7 @@ func main() {
 
 		reflections := v1.Group("/reflections")
 		{
+			reflections.GET("", reflectionHandler.ListReflections)
 			reflections.GET("/:date", reflectionHandler.GetReflection)
 			reflections.PUT("/:date", reflectionHandler.UpsertReflection)
 		}
