@@ -4,6 +4,7 @@ import {
     KeyboardAvoidingView,
     Platform,
     Pressable,
+    RefreshControl,
     ScrollView,
     StyleSheet,
     Text,
@@ -14,24 +15,30 @@ import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { CalendarModal } from '../components/CalendarModal';
+import { ReflectionHistorySection } from '../components/ReflectionHistorySection';
 import { ReflectionPromptCard } from '../components/ReflectionPromptCard';
 import { ScreenShell } from '../components/ScreenShell';
+import { WeeklyBalanceSection } from '../components/WeeklyBalanceSection';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
+import { fetchWeeklySummary, WeeklySummary } from '../services/balanceService';
 import {
     fetchReflectionByDate,
+    fetchReflectionsByRange,
+    Reflection,
     saveReflectionByDate,
 } from '../services/reflectionService';
 import {
     formatIndonesianDate,
     formatLocalYYYYMMDD,
+    getCurrentWeekRange,
     getTodayDateString,
 } from '../utils/date';
 
-type Props = CompositeScreenProps <
+type Props = CompositeScreenProps<
     BottomTabScreenProps<MainTabParamList, 'Reflection'>,
     NativeStackScreenProps<RootStackParamList>
->
+>;
 
 type ReflectionTab = 'daily' | 'summary';
 
@@ -41,25 +48,33 @@ function shiftDateYmd(ymd: string, deltaDays: number): string {
     return formatLocalYYYYMMDD(base);
 }
 
-
 export function ReflectionScreen({ navigation }: Props) {
     const todayStr = getTodayDateString();
+    const currentWeek = getCurrentWeekRange();
 
     const [activeTab, setActiveTab] = useState<ReflectionTab>('daily');
     const [selectedDate, setSelectedDate] = useState<string>(todayStr);
     const [calendarVisible, setCalendarVisible] = useState(false);
 
+    // State Tab Refleksi Harian
     const [wentWell, setWentWell] = useState('');
     const [feltHeavy, setFeltHeavy] = useState('');
     const [adjustTomorrow, setAdjustTomorrow] = useState('');
-
     const [hasSavedRecord, setHasSavedRecord] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-    const loadReflection  = useCallback(async (dateYmd: string) => {
+    // State Tab Ringkasan & Riwayat
+    const [weekStart, setWeekStart] = useState(currentWeek.from);
+    const [weeklySummary, setWeeklySummary] = useState<WeeklySummary | null>(null);
+    const [historyList, setHistoryList] = useState<Reflection[]>([]);
+    const [isLoadingSummary, setIsLoadingSummary] = useState(false);
+    const [isRefreshingSummary, setIsRefreshingSummary] = useState(false);
+    const [summaryError, setSummaryError] = useState<string | null>(null);
+
+    const loadReflection = useCallback(async (dateYmd: string) => {
         setIsLoading(true);
         setErrorMsg(null);
         setSavedMsg(null);
@@ -67,13 +82,42 @@ export function ReflectionScreen({ navigation }: Props) {
             const data = await fetchReflectionByDate(dateYmd);
             return data;
         } catch (err) {
-            const msg = err instanceof Error ? err.message: 'Gagal memuat catatan refleksi';
+            const msg =
+                err instanceof Error ? err.message : 'Gagal memuat catatan refleksi.';
             setErrorMsg(msg);
             return null;
         } finally {
             setIsLoading(false);
         }
     }, []);
+
+    const loadSummaryAndHistory = useCallback(
+        async (startYmd: string, isPullRefresh = false) => {
+            if (isPullRefresh) {
+                setIsRefreshingSummary(true);
+            } else {
+                setIsLoadingSummary(true);
+            }
+            setSummaryError(null);
+            try {
+                const endYmd = shiftDateYmd(startYmd, 6);
+                const [summaryRes, historyRes] = await Promise.all([
+                    fetchWeeklySummary(startYmd),
+                    fetchReflectionsByRange(startYmd, endYmd),
+                ]);
+                return { summaryRes, historyRes };
+            } catch (err) {
+                const msg =
+                    err instanceof Error ? err.message : 'Gagal memuat ringkasan & riwayat.';
+                setSummaryError(msg);
+                return null;
+            } finally {
+                setIsLoadingSummary(false);
+                setIsRefreshingSummary(false);
+            }
+        },
+        []
+    );
 
     useFocusEffect(
         useCallback(() => {
@@ -94,11 +138,29 @@ export function ReflectionScreen({ navigation }: Props) {
         }, [activeTab, selectedDate, loadReflection])
     );
 
+    useFocusEffect(
+        useCallback(() => {
+            if (activeTab !== 'summary') return;
+            let isActive = true;
+
+            void loadSummaryAndHistory(weekStart, false).then((res) => {
+                if (!isActive || !res) return;
+                setWeeklySummary(res.summaryRes);
+                setHistoryList(res.historyRes);
+            });
+
+            return () => {
+                isActive = false;
+            };
+        }, [activeTab, weekStart, loadSummaryAndHistory])
+    );
+
     useEffect(() => {
         if (savedMsg) {
             setSavedMsg(null);
         }
-    }, [wentWell, feltHeavy, adjustTomorrow ]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [wentWell, feltHeavy, adjustTomorrow]);
 
     const handleSave = async () => {
         const cleanWentWell = wentWell.trim();
@@ -133,6 +195,19 @@ export function ReflectionScreen({ navigation }: Props) {
         }
     };
 
+    const handleRefreshSummary = useCallback(async () => {
+        const res = await loadSummaryAndHistory(weekStart, true);
+        if (res) {
+            setWeeklySummary(res.summaryRes);
+            setHistoryList(res.historyRes);
+        }
+    }, [weekStart, loadSummaryAndHistory]);
+
+    const handleSelectHistoryDate = useCallback((ymd: string) => {
+        setSelectedDate(ymd);
+        setActiveTab('daily');
+    }, []);
+
     const isToday = selectedDate === todayStr;
 
     return (
@@ -147,7 +222,7 @@ export function ReflectionScreen({ navigation }: Props) {
                     style={[styles.tabBtn, activeTab === 'daily' && styles.tabBtnActive]}
                     onPress={() => setActiveTab('daily')}
                 >
-                    <Ionicons 
+                    <Ionicons
                         name="create-outline"
                         size={15}
                         color={activeTab === 'daily' ? '#FFFFFF' : COLORS.textSecondary}
@@ -163,10 +238,10 @@ export function ReflectionScreen({ navigation }: Props) {
                 </Pressable>
 
                 <Pressable
-                    style={[ styles.tabBtn, activeTab === 'summary' && styles.tabBtnActive ]}
+                    style={[styles.tabBtn, activeTab === 'summary' && styles.tabBtnActive]}
                     onPress={() => setActiveTab('summary')}
                 >
-                    <Ionicons 
+                    <Ionicons
                         name="analytics-outline"
                         size={15}
                         color={activeTab === 'summary' ? '#FFFFFF' : COLORS.textSecondary}
@@ -183,18 +258,71 @@ export function ReflectionScreen({ navigation }: Props) {
             </View>
 
             {activeTab === 'summary' ? (
-                <View style={styles.placeholderCard}>
-                    <View style={styles.placeholderIcon}>
-                        <Ionicons name="sparkles" size={24} color={COLORS.blue} />
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.scrollContent}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={isRefreshingSummary}
+                            onRefresh={() => void handleRefreshSummary()}
+                            tintColor={COLORS.primary}
+                        />
+                    }
+                >
+                    {/* Navigasi Minggu */}
+                    <View style={styles.dateBar}>
+                        <Pressable
+                            style={styles.dateArrowBtn}
+                            onPress={() => setWeekStart((w) => shiftDateYmd(w, -7))}
+                        >
+                            <Ionicons name="chevron-back" size={18} color={COLORS.textPrimary} />
+                        </Pressable>
+
+                        <Pressable
+                            style={styles.dateCenterBtn}
+                            onPress={() => setWeekStart(currentWeek.from)}
+                        >
+                            <Ionicons name="calendar-outline" size={15} color={COLORS.blue} />
+                            <Text style={styles.dateCenterText}>
+                                {formatIndonesianDate(weekStart)} –{' '}
+                                {formatIndonesianDate(shiftDateYmd(weekStart, 6))}
+                            </Text>
+                        </Pressable>
+
+                        <Pressable
+                            style={styles.dateArrowBtn}
+                            onPress={() => setWeekStart((w) => shiftDateYmd(w, 7))}
+                        >
+                            <Ionicons name="chevron-forward" size={18} color={COLORS.textPrimary} />
+                        </Pressable>
                     </View>
-                    <Text style={styles.placeholderTitle}>
-                        Riwayat & Keseimbangan 4 Pilar
-                    </Text>
-                    <Text style={styles.placeholderText}>
-                        Tampilan riwayat refleksi tanggal sebelumnya dan ringkasan
-                        keseimbangan 4 pilar mingguan akan dilengkapi di tahap Jumat, 11 Des.
-                    </Text>
-                </View>
+
+                    {summaryError ? (
+                        <View style={styles.errorBox}>
+                            <Text style={styles.errorText}>{summaryError}</Text>
+                        </View>
+                    ) : null}
+
+                    {isLoadingSummary && !weeklySummary ? (
+                        <ActivityIndicator
+                            style={{ marginVertical: 32 }}
+                            size="large"
+                            color={COLORS.primary}
+                        />
+                    ) : (
+                        <>
+                            {weeklySummary ? (
+                                <WeeklyBalanceSection summary={weeklySummary} />
+                            ) : null}
+
+                            <ReflectionHistorySection
+                                reflections={historyList}
+                                onSelectDate={handleSelectHistoryDate}
+                                onPressWriteToday={() => handleSelectHistoryDate(todayStr)}
+                            />
+                        </>
+                    )}
+                </ScrollView>
             ) : (
                 <KeyboardAvoidingView
                     style={{ flex: 1 }}
@@ -275,17 +403,16 @@ export function ReflectionScreen({ navigation }: Props) {
                                 />
                                 <Text style={styles.successText}>{savedMsg}</Text>
                             </View>
-                        ) : null }
+                        ) : null}
 
                         {isLoading ? (
-                            <ActivityIndicator 
+                            <ActivityIndicator
                                 style={{ marginVertical: 32 }}
                                 size="large"
                                 color={COLORS.primary}
                             />
                         ) : (
                             <>
-                                {/* 3 Kartu Prompt Opsional (Tanpa Chip, Diketik User) */}
                                 <ReflectionPromptCard
                                     stepNumber={1}
                                     badgeColor={COLORS.primary}
@@ -319,7 +446,6 @@ export function ReflectionScreen({ navigation }: Props) {
                                     editable={!isSaving}
                                 />
 
-                                 {/* 1 Tombol Simpan Utama */}
                                 <Pressable
                                     style={[
                                         styles.saveBtn,
@@ -357,14 +483,9 @@ export function ReflectionScreen({ navigation }: Props) {
                                     </Text>
                                 </View>
 
-                                {/* Kartu Pesan Bijak Harian */}
                                 <View style={styles.wisdomCard}>
                                     <View style={styles.wisdomIcon}>
-                                        <Ionicons
-                                            name="star"
-                                            size={20}
-                                            color="#FFFFFF"
-                                        />
+                                        <Ionicons name="star" size={20} color="#FFFFFF" />
                                     </View>
                                     <View style={{ flex: 1 }}>
                                         <Text style={styles.wisdomQuote}>
@@ -382,7 +503,7 @@ export function ReflectionScreen({ navigation }: Props) {
                 </KeyboardAvoidingView>
             )}
 
-            <CalendarModal 
+            <CalendarModal
                 visible={calendarVisible}
                 selectedDate={selectedDate}
                 title="Pilih Tanggal Refleksi"
@@ -424,37 +545,6 @@ const styles = StyleSheet.create({
     tabTextActive: {
         color: '#FFFFFF',
         fontWeight: '800',
-    },
-    placeholderCard: {
-        backgroundColor: COLORS.surface,
-        borderRadius: RADIUS.lg,
-        borderWidth: 1,
-        borderColor: COLORS.border,
-        padding: SPACING.lg,
-        alignItems: 'center',
-        marginTop: SPACING.sm,
-    },
-    placeholderIcon: {
-        width: 48,
-        height: 48,
-        borderRadius: RADIUS.pill,
-        backgroundColor: COLORS.blueSoft,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: SPACING.sm,
-    },
-    placeholderTitle: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: COLORS.textPrimary,
-        textAlign: 'center',
-    },
-    placeholderText: {
-        marginTop: 6,
-        fontSize: 13.5,
-        color: COLORS.textSecondary,
-        textAlign: 'center',
-        lineHeight: 20,
     },
     scrollContent: {
         paddingBottom: SPACING.lg,
@@ -619,5 +709,5 @@ const styles = StyleSheet.create({
         fontWeight: '800',
         color: COLORS.orange,
         letterSpacing: 0.4,
-    }
+    },
 });

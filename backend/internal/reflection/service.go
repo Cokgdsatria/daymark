@@ -5,9 +5,25 @@ import(
 	"time"
 )
 
+const maxDateRangeDays = 31
+
 type ReflectionService interface {
 	GetReflectionByDate(userID string, date time.Time) (*Reflection, error)
-	SaveReflection(userID string, date time.Time, wentWell, feltHeavy, adjustTomorrow *string)(*Reflection, error)
+	GetReflectionsByDateRange(userID string, from, to time.Time) ([]Reflection, error)
+	SaveReflection(userID string, date time.Time, wentWell, feltHeavy, adjustTomorrow *string) (*Reflection, error)
+}
+
+func (s *service) GetReflectionsByDateRange(userID string, from, to time.Time) ([]Reflection, error) {
+	fromUTC := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
+	toUTC := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, time.UTC)
+
+	if toUTC.Before(fromUTC) {
+		return nil, errors.New("tanggal akhir (to) tidak boleh lebih awal dari tanggal mulai (from)")
+	}
+	if int(toUTC.Sub(fromUTC).Hours()/24) > maxDateRangeDays {
+		return nil, errors.New("rentang tanggal maksimal 31 hari")
+	}
+	return s.reflectionRepo.GetByDateRange(userID, fromUTC, toUTC)
 }
 
 type service struct {

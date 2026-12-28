@@ -23,6 +23,20 @@ func (m *mockReflectionRepo) GetByDate(userID string, date time.Time)(*Reflectio
 	return &copyR, nil
 }
 
+func (m *mockReflectionRepo) GetByDateRange(userID string, from, to time.Time) ([]Reflection, error) {
+	var result []Reflection
+	for _, r := range m.data {
+		if r.UserID != userID {
+			continue
+		}
+		d := r.ReflectionDate.Format("2006-01-02")
+		if d >= from.Format("2006-01-02") && d <= to.Format("2006-01-02") {
+			result = append(result, *r)
+		}
+	}
+	return result, nil
+}
+
 func (m *mockReflectionRepo) Upsert(r *Reflection) error {
 	key := r.UserID + ":" + r.ReflectionDate.Format("2006-01-02")
 	copyR := *r
@@ -62,5 +76,26 @@ func TestReflection_DraftAndPartialUpsert(t *testing.T) {
 	}
 	if saved2.FeltHeavy == nil || *saved2.FeltHeavy != "Agak lelah" {
 		t.Fatal("felt_heavy tidak tersimpan")
+	}
+}
+
+func TestReflection_GetByDateRange(t *testing.T) {
+	repo := newMockReflectionRepo()
+	svc := NewService(repo)
+	d1 := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	d2 := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+
+	_, _ = svc.SaveReflection("user-1", d1, strPtr("Mulai fokus"), nil, nil)
+	_, _ = svc.SaveReflection("user-1", d2, strPtr("Istirahat cukup"), nil, nil)
+
+	list, err := svc.GetReflectionsByDateRange("user-1", d1, d2)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("diharapkan 2 refleksi, dapat %d (err: %v)", len(list), err)
+	}
+
+	// Rentang > 31 hari harus ditolak
+	_, errRange := svc.GetReflectionsByDateRange("user-1", d1, d1.AddDate(0, 0, 40))
+	if errRange == nil {
+		t.Fatal("seharusnya menolak rentang lebih dari 31 hari")
 	}
 }
