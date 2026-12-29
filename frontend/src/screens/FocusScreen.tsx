@@ -270,10 +270,16 @@ export function FocusScreen({ navigation, route }: Props) {
         return count;
     }, [todayTasks]);
 
-    const handleToggleAutoCalm = useCallback((value: boolean) => {
-        setAutoCalmMode(value);
-        void setCalmAutoPreference(value);
-    }, []);
+    const handleToggleAutoCalm = useCallback(
+        (value: boolean) => {
+            setAutoCalmMode(value);
+            void setCalmAutoPreference(value);
+            if (value && phase === 'running') {
+                setCalmModeVisible(true);
+            }
+        },
+        [phase]
+    );
 
 
     const handleSelectTask = useCallback(
@@ -337,6 +343,10 @@ export function FocusScreen({ navigation, route }: Props) {
             endTimeRef.current = endMs;
             setPhase('running');
 
+            if (autoCalmMode) {
+                setCalmModeVisible(true);
+            }
+
             await saveActiveFocusDraft({
                 sessionId: session.id,
                 taskId: selectedTask.id,
@@ -397,6 +407,10 @@ export function FocusScreen({ navigation, route }: Props) {
             const endMs = Date.now() + remainingSeconds * 1000;
             endTimeRef.current = endMs;
             setPhase('running');
+
+            if (autoCalmMode) {
+                setCalmModeVisible(true);
+            }
 
             await saveActiveFocusDraft({
                 sessionId: activeSessionId,
