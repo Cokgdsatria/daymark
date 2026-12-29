@@ -14,7 +14,8 @@ import {
     promptBiometricUnlock,
     setBiometricPreference,
 } from '../services/biometric';
-import { fetchMyProfile, UserProfile } from '../services/profileService';
+import { clearUserCaches, setCacheUserId } from '../services/cacheService';
+import { fetchMyProfileCached, UserProfile } from '../services/profileService';
 import { supabase } from '../services/supabase';
 
 type AuthContextValue = {
@@ -89,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ]).then(([sessionRes, supported, prefEnabled]) => {
             if (!isMounted) return;
             const initialSession = sessionRes.data.session;
+            setCacheUserId(initialSession?.user?.id ?? null);
             setSession(initialSession);
             setBiometricSupported(supported);
             setBiometricEnabled(prefEnabled);
@@ -101,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
 
         const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+            setCacheUserId(nextSession?.user?.id ?? null);
             setSession(nextSession);
 
             if (event === 'SIGNED_OUT' && hadSessionRef.current && !manualSignOutRef.current) {
@@ -128,8 +131,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsLoadingProfile(true);
         setProfileError(null);
         try{
-            const data = await fetchMyProfile();
-            setProfile(data);
+            const res = await fetchMyProfileCached();
+            setProfile(res.data);
         } catch (err) {
             const msg = err instanceof Error ? err.message : 'Gagal memuat profile dari server.';
             setProfileError(msg);
@@ -195,8 +198,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const signOut = useCallback(async () => {
         manualSignOutRef.current = true;
+        const currentUid = session?.user?.id ?? null;
         await supabase.auth.signOut();
-    }, []);
+        await clearUserCaches(currentUid);
+        setCacheUserId(null);
+    }, [session?.user?.id]);
 
     const value = useMemo<AuthContextValue>(
         () => ({

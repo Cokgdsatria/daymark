@@ -8,6 +8,7 @@ import { formatIndonesianDate } from '../utils/date';
 type TaskCardProps = {
     task: Task;
     showDate?: boolean;
+    readOnly?: boolean;
     isSwapSource?: boolean;
     isSwapTargetMode?: boolean;
     onToggleDone?: (task: Task) => void;
@@ -29,6 +30,7 @@ const FALLBACK_CATEGORY = { bg: COLORS.surfaceMuted, text: COLORS.textSecondary 
 export const TaskCard = React.memo(function TaskCard({
     task,
     showDate = false,
+    readOnly = false,
     isSwapSource = false,
     isSwapTargetMode = false,
     onToggleDone,
@@ -54,8 +56,12 @@ export const TaskCard = React.memo(function TaskCard({
             <View style={styles.mainRow}>
                 <Pressable
                     onPress={() => onToggleDone?.(task)}
-                    disabled={!onToggleDone}
-                    style={[styles.checkbox, isDone && styles.checkboxDone]}
+                    disabled={readOnly || !onToggleDone}
+                    style={[
+                        styles.checkbox, 
+                        isDone && styles.checkboxDone,
+                        readOnly && styles.disabledAction,
+                    ]}
                     hitSlop={8}
                 >
                     {isDone ? <Ionicons name="checkmark" size={16} color="#FFFFFF" /> : null}
@@ -89,8 +95,12 @@ export const TaskCard = React.memo(function TaskCard({
             <View style={styles.actionRow}>
                 <View style={styles.leftActions}>
                     {!isDone && onPressFocus ? (
-                        <Pressable style={styles.focusBtn} onPress={() => onPressFocus(task)}>
-                            <Ionicons name="play" size={11} color="#FFFFFF" />
+                        <Pressable 
+                            style={[styles.focusBtn, readOnly && styles.disabledAction]} 
+                            onPress={() => onPressFocus(task)}
+                            disabled={readOnly}
+                        >
+                                <Ionicons name="play" size={11} color="#FFFFFF" />
                             <Text style={styles.focusBtnText}>Fokus</Text>
                         </Pressable>
                     ) : null}
@@ -101,8 +111,10 @@ export const TaskCard = React.memo(function TaskCard({
                                 styles.pillBtn,
                                 isSwapSource && styles.swapSourceBtn,
                                 !isPriority && isSwapTargetMode && styles.swapTargetBtn,
+                                readOnly && styles.disabledAction,
                             ]}
                             onPress={() => onPressSwap(task)}
+                            disabled={readOnly}
                         >
                             <Ionicons
                                 name="swap-vertical"
@@ -126,8 +138,9 @@ export const TaskCard = React.memo(function TaskCard({
 
                     {isPriority && onPressRescheduleTomorrow ? (
                         <Pressable
-                            style={styles.pillBtn}
+                            style={[styles.pillBtn, readOnly && styles.disabledAction]}
                             onPress={() => onPressRescheduleTomorrow(task)}
+                            disabled={readOnly}
                         >
                             <Ionicons
                                 name="calendar-outline"
@@ -141,8 +154,9 @@ export const TaskCard = React.memo(function TaskCard({
 
                 {onPressMore ? (
                     <Pressable
-                        style={styles.moreBtn}
+                        style={[styles.moreBtn, readOnly && styles.disabledAction]}
                         onPress={() => onPressMore(task)}
+                        disabled={readOnly}
                         hitSlop={6}
                     >
                         <Ionicons
@@ -158,6 +172,9 @@ export const TaskCard = React.memo(function TaskCard({
 });
 
 const styles = StyleSheet.create({
+    disabledAction: {
+        opacity: 0.45,
+    },
     card: {
         backgroundColor: COLORS.surface,
         borderRadius: RADIUS.lg,

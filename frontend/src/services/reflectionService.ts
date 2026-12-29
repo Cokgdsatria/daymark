@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { CachedResult, fetchWithOfflineCache } from './cacheService';
 
 export type Reflection = {
     id: string;
@@ -44,4 +45,24 @@ export async function fetchReflectionsByRange(
         `/api/v1/reflections?from=${from}&to=${to}`
     );
     return res.data ?? [];
+}
+
+export async function fetchReflectionByDateCached(
+    dateYmd: string
+): Promise<CachedResult<Reflection>> {
+    const clean = dateYmd.slice(0, 10);
+    return fetchWithOfflineCache(`reflection:date:${clean}`, () =>
+        fetchReflectionByDate(clean)
+    );
+}
+
+export async function fetchReflectionsByRangeCached(
+    fromYmd: string,
+    toYmd: string
+): Promise<CachedResult<Reflection[]>> {
+    const cleanFrom = fromYmd.slice(0, 10);
+    const cleanTo = toYmd.slice(0, 10);
+    return fetchWithOfflineCache(`reflection:range:${cleanFrom}:${cleanTo}`, () =>
+        fetchReflectionsByRange(cleanFrom, cleanTo)
+    );
 }

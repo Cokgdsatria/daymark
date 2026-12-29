@@ -1,4 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { CachedResult } from '../services/cacheService';
 import {
     ActivityIndicator,
     Pressable,
@@ -20,8 +22,8 @@ import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { useTaskActions } from '../hooks/useTaskActions';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import {
-    fetchTasksByDate,
-    fetchTasksByRange,
+    fetchTasksByDateCached,
+    fetchTasksByRangeCached,
     groupTasksByRole,
     Task,
 } from '../services/taskService';
@@ -52,8 +54,11 @@ export function PlanScreen({ navigation }: Props) {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+    const [isOffline, setIsOffline] = useState(false);
+    const [syncedAt, setSyncedAt] = useState<number | null>(null);
+
     const loadTasks = useCallback(
-        async (isPullRefresh = false) => {
+        async (isPullRefresh = false): Promise<CachedResult<Task[]> | null> => {
             if (isPullRefresh) {
                 setIsRefreshing(true);
             } else {
@@ -62,16 +67,14 @@ export function PlanScreen({ navigation }: Props) {
             setErrorMsg(null);
 
             try {
-                let data: Task[];
                 if (scope === 'today') {
-                    data = await fetchTasksByDate(getTodayDateString());
-                } else if (scope === 'tomorrow') {
-                    data = await fetchTasksByDate(getTomorrowDateString());
-                } else {
-                    const { from, to } = getCurrentWeekRange();
-                    data = await fetchTasksByRange(from, to);
+                    return await fetchTasksByDateCached(getTodayDateString());
                 }
-                return data;
+                if (scope === 'tomorrow') {
+                    return await fetchTasksByDateCached(getTomorrowDateString());
+                }
+                const { from, to } = getCurrentWeekRange();
+                return await fetchTasksByRangeCached(from, to);
             } catch (err) {
                 const msg =
                     err instanceof Error ? err.message : 'Gagal memuat daftar rencana.';
@@ -88,9 +91,11 @@ export function PlanScreen({ navigation }: Props) {
     useFocusEffect(
         useCallback(() => {
             let isActive = true;
-            void loadTasks(false).then((data) => {
-                if (isActive && data !== null) {
-                    setTasks(data);
+            void loadTasks(false).then((res) => {
+                if (isActive && res !== null) {
+                    setTasks(res.data);
+                    setIsOffline(res.fromCache);
+                    setSyncedAt(res.syncedAt);
                 }
             });
             return () => {
@@ -100,9 +105,11 @@ export function PlanScreen({ navigation }: Props) {
     );
 
     const handleRefresh = useCallback(async () => {
-        const data = await loadTasks(true);
-        if (data !== null) {
-            setTasks(data);
+        const res = await loadTasks(true);
+        if (res !== null) {
+            setTasks(res.data);
+            setIsOffline(res.fromCache);
+            setSyncedAt(res.syncedAt);
         }
     }, [loadTasks]);
 
@@ -137,7 +144,7 @@ export function PlanScreen({ navigation }: Props) {
         <ScreenShell
             headerSubtitle="RENCANA HARIMU"
             onPressSettings={() => navigation.navigate('Settings')}
-            onPressQuickFocus={() => navigation.navigate('Focus')}
+            onPressQuickFocus={isOffline ? undefined : () => navigation.navigate('Focus')}
         >
             {/* Baris Kontrol: Segmented Tab + Tombol Tambah */}
             <View style={styles.topRow}>
@@ -164,8 +171,9 @@ export function PlanScreen({ navigation }: Props) {
                 </View>
 
                 <Pressable
-                    style={styles.addButton}
+                    style={[styles.addButton, isOffline && { opacity: 0.45 }]}
                     onPress={() => navigation.navigate('AddTask')}
+                    disabled={isOffline}
                 >
                     <Text style={styles.addButtonText}>
                         + TAMBAH
@@ -180,6 +188,12 @@ export function PlanScreen({ navigation }: Props) {
                     onSelect={setSelectedCategory}
                 />
             </View>
+
+            <OfflineBanner
+                visible={isOffline}
+                syncedAt={syncedAt}
+                onRetry={() => void handleRefresh()}
+            />
 
             {actions.swapSourceTask ? (
                 <View style={styles.swapBanner}>
@@ -230,6 +244,7 @@ export function PlanScreen({ navigation }: Props) {
                                         key={task.id}
                                         task={task}
                                         showDate={scope === 'week'}
+                                        readOnly={isOffline}
                                         isSwapSource={actions.swapSourceTask?.id === task.id}
                                         onToggleDone={actions.handleToggleDone}
                                         onPressFocus={handlePressFocus}
@@ -251,6 +266,7 @@ export function PlanScreen({ navigation }: Props) {
                                         key={task.id}
                                         task={task}
                                         showDate={scope === 'week'}
+                                        readOnly={isOffline}
                                         isSwapTargetMode={Boolean(actions.swapSourceTask)}
                                         onToggleDone={actions.handleToggleDone}
                                         onPressFocus={handlePressFocus}

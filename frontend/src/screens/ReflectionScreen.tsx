@@ -15,16 +15,17 @@ import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { CalendarModal } from '../components/CalendarModal';
+import { OfflineBanner } from '../components/OfflineBanner';
 import { ReflectionHistorySection } from '../components/ReflectionHistorySection';
 import { ReflectionPromptCard } from '../components/ReflectionPromptCard';
 import { ScreenShell } from '../components/ScreenShell';
 import { WeeklyBalanceSection } from '../components/WeeklyBalanceSection';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { fetchWeeklySummary, WeeklySummary } from '../services/balanceService';
+import { fetchWeeklySummaryCached, WeeklySummary } from '../services/balanceService';
 import {
-    fetchReflectionByDate,
-    fetchReflectionsByRange,
+    fetchReflectionByDateCached,
+    fetchReflectionsByRangeCached,
     Reflection,
     saveReflectionByDate,
 } from '../services/reflectionService';
@@ -63,6 +64,8 @@ export function ReflectionScreen({ navigation }: Props) {
     const [hasSavedRecord, setHasSavedRecord] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
+    const [isDailyOffline, setIsDailyOffline] = useState(false);
+    const [dailySyncedAt, setDailySyncedAt] = useState<number | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
@@ -72,6 +75,8 @@ export function ReflectionScreen({ navigation }: Props) {
     const [historyList, setHistoryList] = useState<Reflection[]>([]);
     const [isLoadingSummary, setIsLoadingSummary] = useState(false);
     const [isRefreshingSummary, setIsRefreshingSummary] = useState(false);
+    const [isSummaryOffline, setIsSummaryOffline] = useState(false);
+    const [summarySyncedAt, setSummarySyncedAt] = useState<number | null>(null);
     const [summaryError, setSummaryError] = useState<string | null>(null);
 
     const loadReflection = useCallback(async (dateYmd: string) => {
@@ -79,8 +84,7 @@ export function ReflectionScreen({ navigation }: Props) {
         setErrorMsg(null);
         setSavedMsg(null);
         try {
-            const data = await fetchReflectionByDate(dateYmd);
-            return data;
+            return await fetchReflectionByDateCached(dateYmd);
         } catch (err) {
             const msg =
                 err instanceof Error ? err.message : 'Gagal memuat catatan refleksi.';
@@ -102,10 +106,15 @@ export function ReflectionScreen({ navigation }: Props) {
             try {
                 const endYmd = shiftDateYmd(startYmd, 6);
                 const [summaryRes, historyRes] = await Promise.all([
-                    fetchWeeklySummary(startYmd),
-                    fetchReflectionsByRange(startYmd, endYmd),
+                    fetchWeeklySummaryCached(startYmd),
+                    fetchReflectionsByRangeCached(startYmd, endYmd),
                 ]);
-                return { summaryRes, historyRes };
+                return {
+                    summaryRes: summaryRes.data,
+                    historyRes: historyRes.data,
+                    fromCache: summaryRes.fromCache || historyRes.fromCache,
+                    syncedAt: summaryRes.syncedAt ?? historyRes.syncedAt,
+                };
             } catch (err) {
                 const msg =
                     err instanceof Error ? err.message : 'Gagal memuat ringkasan & riwayat.';
@@ -124,8 +133,11 @@ export function ReflectionScreen({ navigation }: Props) {
             if (activeTab !== 'daily') return;
             let isActive = true;
 
-            void loadReflection(selectedDate).then((data) => {
-                if (!isActive || !data) return;
+            void loadReflection(selectedDate).then((res) => {
+                if (!isActive || !res) return;
+                const data = res.data;
+                setIsDailyOffline(res.fromCache);
+                setDailySyncedAt(res.syncedAt);
                 setWentWell(data.went_well ?? '');
                 setFeltHeavy(data.felt_heavy ?? '');
                 setAdjustTomorrow(data.adjust_tomorrow ?? '');
@@ -147,6 +159,8 @@ export function ReflectionScreen({ navigation }: Props) {
                 if (!isActive || !res) return;
                 setWeeklySummary(res.summaryRes);
                 setHistoryList(res.historyRes);
+                setIsSummaryOffline(res.fromCache);
+                setSummarySyncedAt(res.syncedAt);
             });
 
             return () => {
@@ -200,6 +214,8 @@ export function ReflectionScreen({ navigation }: Props) {
         if (res) {
             setWeeklySummary(res.summaryRes);
             setHistoryList(res.historyRes);
+            setIsSummaryOffline(res.fromCache);
+            setSummarySyncedAt(res.syncedAt);
         }
     }, [weekStart, loadSummaryAndHistory]);
 
@@ -297,6 +313,12 @@ export function ReflectionScreen({ navigation }: Props) {
                         </Pressable>
                     </View>
 
+                    <OfflineBanner
+                        visible={isSummaryOffline}
+                        syncedAt={summarySyncedAt}
+                        onRetry={() => void handleRefreshSummary()}
+                    />
+
                     {summaryError ? (
                         <View style={styles.errorBox}>
                             <Text style={styles.errorText}>{summaryError}</Text>
@@ -388,6 +410,23 @@ export function ReflectionScreen({ navigation }: Props) {
                             </View>
                         </View>
 
+                        <OfflineBanner
+                            visible={isDailyOffline}
+                            syncedAt={dailySyncedAt}
+                            onRetry={() => {
+                                void loadReflection(selectedDate).then((res) => {
+                                    if (!res) return;
+                                    const data = res.data;
+                                    setIsDailyOffline(res.fromCache);
+                                    setDailySyncedAt(res.syncedAt);
+                                    setWentWell(data.went_well ?? '');
+                                    setFeltHeavy(data.felt_heavy ?? '');
+                                    setAdjustTomorrow(data.adjust_tomorrow ?? '');
+                                    setHasSavedRecord(Boolean(data.id));
+                                });
+                            }}
+                        />
+
                         {errorMsg ? (
                             <View style={styles.errorBox}>
                                 <Text style={styles.errorText}>{errorMsg}</Text>
@@ -421,7 +460,7 @@ export function ReflectionScreen({ navigation }: Props) {
                                     placeholder="Misal: Berhasil fokus nulis skripsi 25 menit dan sempat makan siang tenang..."
                                     value={wentWell}
                                     onChangeText={setWentWell}
-                                    editable={!isSaving}
+                                    editable={!isSaving && !isDailyOffline}
                                 />
 
                                 <ReflectionPromptCard
@@ -432,7 +471,7 @@ export function ReflectionScreen({ navigation }: Props) {
                                     placeholder="Misal: Merasa lelah setelah kelas siang atau kurang fokus sore hari..."
                                     value={feltHeavy}
                                     onChangeText={setFeltHeavy}
-                                    editable={!isSaving}
+                                    editable={!isSaving && !isDailyOffline}
                                 />
 
                                 <ReflectionPromptCard
@@ -443,16 +482,16 @@ export function ReflectionScreen({ navigation }: Props) {
                                     placeholder="Misal: Tidur lebih awal jam 23.00, tidak perlu memaksa semua selesai..."
                                     value={adjustTomorrow}
                                     onChangeText={setAdjustTomorrow}
-                                    editable={!isSaving}
+                                    editable={!isSaving && !isDailyOffline}
                                 />
 
                                 <Pressable
                                     style={[
                                         styles.saveBtn,
-                                        isSaving && styles.disabledBtn,
+                                        (isSaving || isDailyOffline) && styles.disabledBtn,
                                     ]}
                                     onPress={() => void handleSave()}
-                                    disabled={isSaving}
+                                    disabled={isSaving || isDailyOffline}
                                 >
                                     {isSaving ? (
                                         <ActivityIndicator color="#FFFFFF" />
