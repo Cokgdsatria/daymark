@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { CachedResult, fetchWithOfflineCache } from './cacheService'
 
 export type TaskCategory = 'Belajar' | 'Kesehatan' | 'Relasi' | 'Me-Time';
 export type TaskRole = 'Prioritas Utama' | 'Aktivitas Pendukung';
@@ -56,6 +57,24 @@ export async function fetchTasksByRange(from: string, to: string): Promise<Task[
         `/api/v1/tasks?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
     );
     return res.data ?? [];
+}
+
+export async function fetchTasksByDateCached(
+    date: string
+): Promise<CachedResult<Task[]>> {
+    const clean = date.slice(0, 10);
+    return fetchWithOfflineCache(`tasks:date:${clean}`, () => fetchTasksByDate(clean));
+}
+
+export async function fetchTasksByRangeCached(
+    from: string,
+    to: string
+): Promise<CachedResult<Task[]>> {
+    const cleanFrom = from.slice(0, 10);
+    const cleanTo = to.slice(0, 10);
+    return fetchWithOfflineCache(`tasks:range:${cleanFrom}:${cleanTo}`, () =>
+        fetchTasksByRange(cleanFrom, cleanTo)
+    );
 }
 
 export async function fetchTaskById(id: string): Promise<Task> {

@@ -20,12 +20,13 @@ import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useTaskActions } from '../hooks/useTaskActions';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { fetchTasksByDate, groupTasksByRole, Task } from '../services/taskService';
 import {
     formatIndonesianDate,
     getGreetingByHour,
     getTodayDateString,
 } from '../utils/date';
+import { OfflineBanner } from '../components/OfflineBanner';
+import { fetchTasksByDateCached, groupTasksByRole, Task } from '../services/taskService';
 
 type Props = CompositeScreenProps<
     BottomTabScreenProps<MainTabParamList, 'Today'>,
@@ -38,6 +39,9 @@ export function DashboardScreen({ navigation }: Props) {
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+    const [isOffline, setIsOffline] = useState(false);
+    const [syncedAt, setSyncedAt] = useState<number | null>(null);
 
     const todayStr = getTodayDateString();
     const displayName =
@@ -55,8 +59,10 @@ export function DashboardScreen({ navigation }: Props) {
             }
             setErrorMsg(null);
             try {
-                const data = await fetchTasksByDate(todayStr);
-                setTasks(data);
+                const res = await fetchTasksByDateCached(todayStr);
+                setTasks(res.data);
+                setIsOffline(res.fromCache);
+                setSyncedAt(res.syncedAt);
             } catch (err) {
                 const msg =
                     err instanceof Error ? err.message : 'Gagal memuat niat hari ini.';
@@ -115,7 +121,7 @@ export function DashboardScreen({ navigation }: Props) {
         <ScreenShell
             headerSubtitle="RITME SANTAI"
             onPressSettings={() => navigation.navigate('Settings')}
-            onPressQuickFocus={() => handleStartFocus(nextFocusTask)}
+            onPressQuickFocus={isOffline ? undefined : () => handleStartFocus(nextFocusTask)}
         >
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -162,6 +168,11 @@ export function DashboardScreen({ navigation }: Props) {
                         <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
                     </View>
                 </View>
+                <OfflineBanner
+                    visible={isOffline}
+                    syncedAt={syncedAt}
+                    onRetry={() => void loadTodayTasks(false)}
+                />
 
                 {actions.swapSourceTask ? (
                     <View style={styles.swapBanner}>
@@ -210,8 +221,9 @@ export function DashboardScreen({ navigation }: Props) {
                                     Belum ada Prioritas Utama hari ini. Tambah hingga 3 niat terpentingmu.
                                 </Text>
                                 <Pressable
-                                    style={styles.emptyBtn}
+                                    style={[styles.emptyBtn, isOffline && { opacity: 0.45 }]}
                                     onPress={() => navigation.navigate('AddTask')}
+                                    disabled={isOffline}
                                 >
                                     <Text style={styles.emptyBtnText}>
                                         + Tambah Niat Hari Ini
@@ -223,6 +235,7 @@ export function DashboardScreen({ navigation }: Props) {
                                 <TaskCard
                                     key={task.id}
                                     task={task}
+                                    readOnly={isOffline}
                                     isSwapSource={actions.swapSourceTask?.id === task.id}
                                     onToggleDone={actions.handleToggleDone}
                                     onPressFocus={handleStartFocus}
@@ -254,6 +267,7 @@ export function DashboardScreen({ navigation }: Props) {
                                 <TaskCard
                                     key={task.id}
                                     task={task}
+                                    readOnly={isOffline}
                                     isSwapTargetMode={Boolean(actions.swapSourceTask)}
                                     onToggleDone={actions.handleToggleDone}
                                     onPressFocus={handleStartFocus}
@@ -284,8 +298,9 @@ export function DashboardScreen({ navigation }: Props) {
                             : 'Mulai sesi fokus tanpa distraksi kapan saja kamu siap.'}
                     </Text>
                     <Pressable
-                        style={styles.focusBannerBtn}
+                        style={[styles.focusBannerBtn, isOffline && { opacity: 0.5 }]}
                         onPress={() => handleStartFocus(nextFocusTask)}
+                        disabled={isOffline}
                     >
                         <Ionicons name="play" size={16} color={COLORS.primaryDark} />
                         <Text style={styles.focusBannerBtnText}>

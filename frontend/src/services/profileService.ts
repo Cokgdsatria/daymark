@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { CachedResult, fetchWithOfflineCache } from './cacheService';
 
 export type UserProfile = {
   id: string;
@@ -14,4 +15,8 @@ export type UserProfile = {
 export async function fetchMyProfile(): Promise<UserProfile> {
     const res = await apiClient.get<{ data: UserProfile }>('/api/v1/me');
     return res.data;
+}
+
+export async function fetchMyProfileCached(): Promise<CachedResult<UserProfile>> {
+  return fetchWithOfflineCache('profile:me', () => fetchMyProfile());
 }

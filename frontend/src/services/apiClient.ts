@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 
 const rawBaseUrl = process.env.EXPO_PUBLIC_API_URL ?? '';
 const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
-const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_TIMEOUT_MS = 4_000;
 
 export class ApiError extends Error {
     status: number;

@@ -18,6 +18,7 @@ import { CalmSessionModal } from '../components/CalmSessionModal';
 import { DailyFocusProgressCard } from '../components/DailyFocusProgressCard';
 import { FinishSessionModal } from '../components/FinishSessionModal';
 import { FocusTimerRing } from '../components/FocusTimerRing';
+import { OfflineBanner } from '../components/OfflineBanner';
 import { ScreenShell } from '../components/ScreenShell';
 import { TaskPickerModal } from '../components/TaskPickerModal';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
@@ -37,7 +38,7 @@ import {
     setCalmAutoPreference,
     startFocusSession,
 } from '../services/focusService';
-import { fetchTasksByDate, Task } from '../services/taskService';
+import { fetchTasksByDateCached, Task } from '../services/taskService';
 import { getTodayDateString } from '../utils/date';
 
 type Props = CompositeScreenProps<
@@ -95,6 +96,8 @@ export function FocusScreen({ navigation, route }: Props) {
     const [remainingSeconds, setRemainingSeconds] = useState(25 * 60);
 
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isOffline, setIsOffline] = useState(false);
+    const [syncedAt, setSyncedAt] = useState<number | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [summaryMsg, setSummaryMsg] = useState<string | null>(null);
 
@@ -117,8 +120,10 @@ export function FocusScreen({ navigation, route }: Props) {
     const loadTodayTasks = useCallback(async () => {
         setIsLoadingTasks(true);
         try {
-            const list = await fetchTasksByDate(getTodayDateString());
-            setTodayTasks(list);
+            const res = await fetchTasksByDateCached(getTodayDateString());
+            setTodayTasks(res.data);
+            setIsOffline(res.fromCache);
+            setSyncedAt(res.syncedAt);
         } catch {
             // Abaikan silently saat background refresh daftar tugas
         } finally {
@@ -498,6 +503,12 @@ export function FocusScreen({ navigation, route }: Props) {
                     )}
                 </Pressable>
 
+                <OfflineBanner
+                    visible={isOffline}
+                    syncedAt={syncedAt}
+                    onRetry={() => void loadTodayTasks()}
+                />
+
                 {summaryMsg ? (
                     <View style={styles.summaryBox}>
                         <Ionicons name="checkmark-circle" size={18} color={COLORS.primaryDark} />
@@ -624,9 +635,12 @@ export function FocusScreen({ navigation, route }: Props) {
                 {/* Tombol Aksi Utama */}
                 {phase === 'idle' ? (
                     <Pressable
-                        style={[styles.primaryBtn, isSubmitting && styles.disabledOpacity]}
+                        style={[
+                            styles.primaryBtn,
+                            (isSubmitting || isOffline) && styles.disabledOpacity,
+                        ]}
                         onPress={() => void handleStart()}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || isOffline}
                     >
                         {isSubmitting ? (
                             <ActivityIndicator color="#FFFFFF" />

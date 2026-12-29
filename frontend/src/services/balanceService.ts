@@ -1,4 +1,5 @@
 import { apiClient } from "./apiClient";
+import { CachedResult, fetchWithOfflineCache } from './cacheService';
 
 export type PillarSummary = {
     category: string;
@@ -25,4 +26,13 @@ export async function fetchWeeklySummary(weekStartYmd?: string): Promise<WeeklyS
         : '';
     const res = await apiClient.get<{ data: WeeklySummary }>(`/api/v1/summary/weekly${query}`);
     return res.data;
+}
+
+export async function fetchWeeklySummaryCached(
+    weekStartYmd?: string
+): Promise<CachedResult<WeeklySummary>> {
+    const key = weekStartYmd ? weekStartYmd.slice(0, 10) : 'current';
+    return fetchWithOfflineCache(`balance:weekly:${key}`, () =>
+        fetchWeeklySummary(weekStartYmd)
+    );
 }
