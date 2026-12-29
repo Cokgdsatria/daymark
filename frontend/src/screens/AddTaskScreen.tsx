@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CalendarModal } from '../components/CalendarModal';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
 import { RootStackParamList } from '../navigation/types';
 import { ApiError } from '../services/apiClient';
 import {
@@ -55,6 +56,10 @@ const DURATION_PRESETS: { value: number; label: string; sub: string }[] = [
 
 
 export function AddTaskScreen({ navigation, route }: Props) {
+    const { profile } = useAuth();
+    const defaultMins = profile?.default_focus_minutes ?? 25;
+    const isPresetDefault = [15, 25, 50].includes(defaultMins);
+
     const taskId = route.params?.taskId;
     const isEditing = Boolean(taskId);
 
@@ -64,9 +69,15 @@ export function AddTaskScreen({ navigation, route }: Props) {
     const [title, setTitle] = useState('');
     const [category, setCategory] = useState<TaskCategory>('Belajar');
     const [role, setRole] = useState<TaskRole>('Prioritas Utama');
-    const [durationMode, setDurationMode] = useState<'preset' | 'custom'>('preset');
-    const [plannedMinutes, setPlannedMinutes] = useState(25);
-    const [customMinutesText, setCustomMinutesText] = useState('30');
+    const [durationMode, setDurationMode] = useState<'preset' | 'custom'>(
+        isPresetDefault ? 'preset' : 'custom'
+    );
+    const [plannedMinutes, setPlannedMinutes] = useState(
+        isPresetDefault ? defaultMins : 25
+    );
+    const [customMinutesText, setCustomMinutesText] = useState(
+        isPresetDefault ? '30' : String(defaultMins)
+    );
     const [plannedDate, setPlannedDate] = useState(todayStr);
 
     const [priorityCount, setPriorityCount] = useState(0);

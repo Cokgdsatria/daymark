@@ -22,6 +22,7 @@ import { OfflineBanner } from '../components/OfflineBanner';
 import { ScreenShell } from '../components/ScreenShell';
 import { TaskPickerModal } from '../components/TaskPickerModal';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { ApiError } from '../services/apiClient';
 import {
@@ -70,6 +71,7 @@ function formatDurationSummary(actualSeconds: number): string {
 }
 
 export function FocusScreen({ navigation, route }: Props) {
+    const { profile } = useAuth();
     const todayStr = getTodayDateString();
 
     const [todayTasks, setTodayTasks] = useState<Task[]>([]);
@@ -116,6 +118,12 @@ export function FocusScreen({ navigation, route }: Props) {
         setTotalSeconds(safeMins * 60);
         setRemainingSeconds(safeMins * 60);
     }, []);
+
+    useEffect(() => {
+        if (phase === 'idle' && !selectedTask && !route.params?.taskId && profile) {
+            applyMinutes(profile.default_focus_minutes);
+        }
+    }, [profile, phase, selectedTask, route.params?.taskId, applyMinutes]);
 
     const loadTodayTasks = useCallback(async () => {
         setIsLoadingTasks(true);

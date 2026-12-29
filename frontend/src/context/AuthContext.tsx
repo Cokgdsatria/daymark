@@ -8,6 +8,7 @@ import React, {
     useState,
 } from 'react';
 import { Session, User } from '@supabase/supabase-js';
+import { hasSeenOnboarding, markOnboardingSeen } from '../components/OnBoardingModal';
 import {
     getBiometricPreference,
     isBiometricAvailable,
@@ -15,7 +16,14 @@ import {
     setBiometricPreference,
 } from '../services/biometric';
 import { clearUserCaches, setCacheUserId } from '../services/cacheService';
-import { fetchMyProfileCached, UserProfile } from '../services/profileService';
+import { clearActiveFocusDraft } from '../services/focusService';
+import {
+    deleteMyData,
+    fetchMyProfileCached,
+    updateMyProfile,
+    UpdateProfilePayload,
+    UserProfile,
+} from '../services/profileService';
 import { supabase } from '../services/supabase';
 
 type AuthContextValue = {
@@ -28,11 +36,18 @@ type AuthContextValue = {
     isBiometricLocked: boolean;
     biometricEnabled: boolean;
     biometricSupported: boolean;
+    showOnboarding: boolean;
     sessionNotice: string | null;
     clearSessionNotice: () => void;
+    openOnboarding: () => void;
+    closeOnboarding: () => void;
     unlockWithBiometrics: () => Promise<boolean>;
     toggleBiometricLock: (enabled: boolean) => Promise<void>;
     refreshProfile: () => Promise<void>;
+    updateProfileSettings: (
+        payload: UpdateProfilePayload
+    ) => Promise<{ error: string | null }>;
+    deleteAccountData: () => Promise<{ error: string | null }>;
     signIn: (email: string, password: string) => Promise<{ error: string | null }>;
     signUp: (
         displayName: string,
@@ -75,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [biometricSupported, setBiometricSupported] = useState(false);
     const [biometricEnabled, setBiometricEnabled] = useState(true);
     const [isBiometricLocked, setIsBiometricLocked] = useState(false);
+    const [showOnboarding, setShowOnboarding] = useState(false);
     const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
     const hadSessionRef = useRef(false);
@@ -147,6 +163,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
     }, [session, isBiometricLocked, refreshProfile]);
 
+    useEffect(() => {
+        if (!session?.user?.id || isBiometricLocked) return;
+        let isActive = true;
+        void hasSeenOnboarding(session.user.id).then((seen) => {
+            if (isActive && !seen) {
+                setShowOnboarding(true);
+            }
+        });
+        return () => {
+            isActive = false;
+        };
+    }, [session?.user?.id, isBiometricLocked]);
+
     const unlockWithBiometrics = useCallback(async () => {
         const ok = await promptBiometricUnlock();
         if (ok) {
@@ -163,6 +192,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const clearSessionNotice = useCallback(() => {
         setSessionNotice(null);
     }, []);
+
+    const openOnboarding = useCallback(() => {
+        setShowOnboarding(true);
+    }, []);
+
+    const closeOnboarding = useCallback(() => {
+        setShowOnboarding(false);
+        if (session?.user?.id) {
+            void markOnboardingSeen(session.user.id);
+        }
+    }, [session?.user?.id]);
+
+    const updateProfileSettings = useCallback(async (payload: UpdateProfilePayload) => {
+        try {
+            const updated = await updateMyProfile(payload);
+            setProfile(updated);
+            return { error: null };
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.';
+            return { error: msg };
+        }
+    }, []);
+
+    const deleteAccountData = useCallback(async () => {
+        try {
+            const currentUid = session?.user?.id ?? null;
+            await deleteMyData();
+            await clearActiveFocusDraft();
+            await clearUserCaches(currentUid);
+            manualSignOutRef.current = true;
+            await supabase.auth.signOut();
+            setCacheUserId(null);
+            return { error: null };
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Gagal menghapus data akun.';
+            return { error: msg };
+        }
+    }, [session?.user?.id]);
 
     const signIn = useCallback(async (email: string, password: string) => {
         setSessionNotice(null);
@@ -215,11 +282,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             isBiometricLocked,
             biometricEnabled,
             biometricSupported,
+            showOnboarding,
             sessionNotice,
             clearSessionNotice,
+            openOnboarding,
+            closeOnboarding,
             unlockWithBiometrics,
             toggleBiometricLock,
             refreshProfile,
+            updateProfileSettings,
+            deleteAccountData,
             signIn,
             signUp,
             signOut,
@@ -233,11 +305,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             isBiometricLocked,
             biometricEnabled,
             biometricSupported,
+            showOnboarding,
             sessionNotice,
             clearSessionNotice,
+            openOnboarding,
+            closeOnboarding,
             unlockWithBiometrics,
             toggleBiometricLock,
             refreshProfile,
+            updateProfileSettings,
+            deleteAccountData,
             signIn,
             signUp,
             signOut,

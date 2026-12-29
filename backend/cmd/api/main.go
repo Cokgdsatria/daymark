@@ -65,6 +65,10 @@ func main() {
 	v1.Use(jwtVerifier.AuthMiddleware())
 	{
 		v1.GET("/me", profileHandler.GetMe)
+		v1.GET("/me", profileHandler.GetMe)
+		v1.PATCH("/me", profileHandler.UpdateMe)
+		v1.GET("/me/export", profileHandler.ExportMe)
+		v1.DELETE("/me", profileHandler.DeleteMe)
 		v1.GET("/summary/weekly", balanceHandler.GetWeeklySummary)
 		tasks := v1.Group("/tasks")
 		{
