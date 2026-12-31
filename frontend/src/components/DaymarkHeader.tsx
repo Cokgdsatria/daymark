@@ -1,7 +1,9 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { HIT_SLOP, RADIUS, SPACING } from '../constants/theme';
+import { useThemeColors } from '../hooks/useThemeColors';
+import { useTheme } from '@react-navigation/native';
 
 type DaymarkHeaderProps = {
     subtitle: string;
@@ -14,15 +16,29 @@ export function DaymarkHeader({
     onPressSettings,
     onPressQuickFocus,
 }: DaymarkHeaderProps) {
+    const { colors, isHighContrast } = useThemeColors();
+
     return (
-        <View style={styles.header}>
-            <View style={styles.brandGroup}>
-                <View style={styles.logoCircle}>
+        <View style={[
+                styles.header,
+                {
+                    backgroundColor: colors.surface,
+                    borderBottomColor: colors.border,
+                    borderBottomWidth: isHighContrast ? 1.5 : 1,
+                },
+            ]}
+        >
+            <View style={styles.brandGroup} accessible accessibilityRole="header">
+                <View style={[styles.logoCircle, { backgroundColor: colors.primary }]}>
                     <Ionicons name="leaf" size={20} color="#FFFFFF" />    
                 </View>   
                 <View>
-                    <Text style={styles.brandTitle}>DAYMARK</Text>
-                    <Text style={styles.brandSubtitle}>{subtitle}</Text>
+                    <Text style={[styles.brandTitle, { color: colors.textPrimary }]}>
+                        DAYMARK
+                    </Text>
+                    <Text style={[styles.brandSubtitle, { color: colors.primaryDark }]}>
+                        {subtitle}
+                    </Text>
                 </View>
             </View>
 
@@ -30,20 +46,28 @@ export function DaymarkHeader({
                 {onPressSettings ? (
                     <Pressable
                         onPress={onPressSettings}
-                        style={styles.iconButton}
+                        hitSlop={HIT_SLOP}
+                        style={[styles.iconButton, { backgroundColor: colors.surfaceMuted }]}
+                        accessibilityRole="button"
                         accessibilityLabel="Buka Pengaturan"
                     >
-                        <Ionicons name="settings-outline" size={20} color={COLORS.textSecondary} />
+                        <Ionicons 
+                            name="settings-outline"
+                            size={20}
+                            color={colors.textSecondary}
+                        />
                     </Pressable>
                 ): null}
 
                 {onPressQuickFocus ? (
                     <Pressable
                         onPress={onPressQuickFocus}
+                        hitSlop={HIT_SLOP}
                         style={[styles.iconButton, styles.focusQuickButton]}
-                        accessibilityLabel="Mulai Fokus Cepat"
+                        accessibilityRole="button"
+                        accessibilityLabel="Mulai Sesi Fokus Cepat"
                     >
-                        <Ionicons name="flash" size={18} color="#FFFFFF" />
+                        <Ionicons name="flash" size={18} color="#1E293B" />
                     </Pressable>
                 ): null}
             </View>
@@ -58,9 +82,6 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         paddingHorizontal: SPACING.md,
         paddingVertical: SPACING.sm,
-        backgroundColor: COLORS.surface,
-        borderBottomWidth: 1,
-        borderBottomColor: COLORS.border,
     },
     brandGroup: {
         flexDirection: 'row',
@@ -71,32 +92,28 @@ const styles = StyleSheet.create({
         width: 36,
         height: 36,
         borderRadius: RADIUS.pill,
-        backgroundColor: COLORS.primary,
         alignItems: 'center',
         justifyContent: 'center',
     },
     brandTitle: {
         fontSize: 17,
         fontWeight: '800',
-        color: COLORS.textPrimary,
         letterSpacing: 0.4,
     },
-     brandSubtitle: {
+    brandSubtitle: {
         fontSize: 11,
         fontWeight: '700',
-        color: COLORS.primaryDark,
         letterSpacing: 0.6,
     },
     actions: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: 10,
     },
     iconButton: {
-        width: 36,
-        height: 36,
+        width: 38,
+        height: 38,
         borderRadius: RADIUS.pill,
-        backgroundColor: COLORS.surfaceMuted,
         alignItems: 'center',
         justifyContent: 'center',
     },

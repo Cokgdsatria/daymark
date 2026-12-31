@@ -3,26 +3,71 @@ export const COLORS = {
     surface: '#FFFFFF',
     surfaceMuted: '#F1F5F9',
     textPrimary: '#1E293B',
-    textSecondary: '#64748B',
-    border: '#E5E9F0',
+    textSecondary: '#475569',
+    border: '#D8E0EA',
 
     primary: '#58CC02',
-    primaryDark: '#46A302',
+    primaryDark: '#2E7D00',
     primarySoft: '#EAF9D6',
-    primaryBorder: '#BCE889',
+    primaryBorder: '#A3DC66',
 
-    blue: '#1CB0F6',
+    blue: '#0284C7',
     blueSoft: '#E8F7FE',
 
-    orange: '#FF9600',
+    orange: '#C25E00',
     orangeSoft: '#FFF4E5',
 
-    purple: '#A855F7',
+    purple: '#7E22CE',
     purpleSoft: '#F5EBFF',
 
     yellowSoft: '#FFF8DB',
-    danger: '#FF4B4B',
+    danger: '#DC2626',
     dangerSoft: '#FFEBEB',
+} as const;
+
+export const HIGH_CONTRAST_COLORS = {
+    background: '#FFFFFF',
+    surface: '#FFFFFF',
+    surfaceMuted: '#E2E8F0',
+    textPrimary: '#0F172A',
+    textSecondary: '#1E293B',
+    border: '#475569',
+
+    primary: '#3B8F00',
+    primaryDark: '#1E5B00',
+    primarySoft: '#DCFCE7',
+    primaryBorder: '#15803D',
+
+    blue: '#0369A1',
+    blueSoft: '#E0F2FE',
+
+    orange: '#9A3412',
+    orangeSoft: '#FFEDD5',
+
+    purple: '#6B21A8',
+    purpleSoft: '#F3E8FF',
+
+    yellowSoft: '#FEF9C3',
+    danger: '#B91C1C',
+    dangerSoft: '#FEE2E2',
+} as const;
+
+export type ThemeColors = {
+    [K in keyof typeof COLORS]: string;
+};
+
+export function getThemeColors(theme?: string | null): ThemeColors {
+    if (theme === 'high_contrast') {
+        return HIGH_CONTRAST_COLORS;
+    }
+    return COLORS;
+}
+
+export const HIT_SLOP = {
+    top: 8,
+    bottom: 8,
+    left: 8,
+    right: 8,
 } as const;
 
 export const RADIUS = {

@@ -44,6 +44,9 @@ export const CategoryFilterBar = React.memo(function CategoryFilterBar({
                         key={item}
                         onPress={() => onSelect(item)}
                         style={[styles.chip, active && styles.chipActive]}
+                        accessibilityRole="tab"
+                        accessibilityLabel={`Filter kategori ${item}`}
+                        accessibilityState={{ selected: active }}
                     >
                          {item === 'Semua' ? (
                             <Ionicons

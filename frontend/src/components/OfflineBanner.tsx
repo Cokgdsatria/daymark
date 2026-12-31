@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { HIT_SLOP, RADIUS, SPACING } from '../constants/theme';
+import { useThemeColors } from '../hooks/useThemeColors';
 
 type OfflineBannerProps = {
     visible: boolean;
@@ -22,23 +23,45 @@ export const OfflineBanner = React.memo(function OfflineBanner({
     syncedAt,
     onRetry,
 }: OfflineBannerProps) {
+    const { colors } = useThemeColors();
     if (!visible) return null;
 
     return (
-        <View style={styles.banner}>
+        <View
+            style={[
+                styles.banner,
+                { backgroundColor: colors.yellowSoft, borderColor: colors.orange },
+            ]}
+            accessible
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+        >
             <View style={styles.leftRow}>
-                <Ionicons name="cloud-offline-outline" size={18} color={COLORS.orange} />
+                <Ionicons name="cloud-offline-outline" size={18} color={colors.orange} />
                 <View style={{ flex: 1 }}>
-                    <Text style={styles.title}>Mode Offline (Hanya Baca)</Text>
-                    <Text style={styles.desc}>
+                    <Text style={[styles.title, { color: colors.textPrimary }]}>
+                        Mode Offline (Hanya Baca)
+                    </Text>
+                    <Text style={[styles.desc, { color: colors.textSecondary }]}>
                         Menampilkan data tersimpan{formatSyncTime(syncedAt)}
                     </Text>
                 </View>
             </View>
 
             {onRetry ? (
-                <Pressable style={styles.retryBtn} onPress={onRetry}>
-                    <Text style={styles.retryText}>Sinkronkan</Text>
+                <Pressable
+                    style={[
+                        styles.retryBtn,
+                        { backgroundColor: colors.surface, borderColor: colors.orange },
+                    ]}
+                    onPress={onRetry}
+                    hitSlop={HIT_SLOP}
+                    accessibilityRole="button"
+                    accessibilityLabel="Coba sinkronkan data kembali"
+                >
+                    <Text style={[styles.retryText, { color: colors.orange }]}>
+                        Sinkronkan
+                    </Text>
                 </Pressable>
             ) : null}
         </View>
@@ -51,9 +74,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 10,
-        backgroundColor: COLORS.yellowSoft,
-        borderWidth: 1,
-        borderColor: COLORS.orange,
+        borderWidth: 1.5,
         borderRadius: RADIUS.md,
         paddingHorizontal: 12,
         paddingVertical: 10,
@@ -68,24 +89,19 @@ const styles = StyleSheet.create({
     title: {
         fontSize: 12.5,
         fontWeight: '800',
-        color: COLORS.textPrimary,
     },
     desc: {
         marginTop: 1,
         fontSize: 11.5,
-        color: COLORS.textSecondary,
     },
     retryBtn: {
-        backgroundColor: COLORS.surface,
-        borderWidth: 1,
-        borderColor: COLORS.orange,
+        borderWidth: 1.5,
         paddingHorizontal: 10,
-        paddingVertical: 6,
+        paddingVertical: 7,
         borderRadius: RADIUS.sm,
     },
     retryText: {
         fontSize: 11.5,
         fontWeight: '800',
-        color: COLORS.orange,
     },
 });
