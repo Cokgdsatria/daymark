@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { COLORS, HIT_SLOP, RADIUS, SPACING } from '../constants/theme';
 import { formatLocalYYYYMMDD, getTodayDateString } from '../utils/date';
 
 type CalendarModalProps = {
@@ -76,17 +76,35 @@ export function CalendarModal({
                 <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
                     <View style={styles.header}>
                         <Text style={styles.title}>{title}</Text>
-                        <Pressable onPress={onClose} style={styles.closeBtn}>
+                        <Pressable
+                            onPress={onClose}
+                            style={styles.closeBtn}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel="Tutup kalender"
+                        >
                             <Ionicons name="close" size={18} color={COLORS.textSecondary} />
                         </Pressable>
                     </View>
 
                     {/* Navigasi Tahun & Bulan */}
                     <View style={styles.navRow}>
-                        <Pressable style={styles.navBtn} onPress={() => setViewYear((y) => y - 1)}>
+                        <Pressable
+                            style={styles.navBtn}
+                            onPress={() => setViewYear((y) => y - 1)}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel="Tahun sebelumnya"
+                        >
                             <Ionicons name="play-back" size={14} color={COLORS.textSecondary} />
                         </Pressable>
-                        <Pressable style={styles.navBtn} onPress={() => shiftMonth(-1)}>
+                        <Pressable
+                            style={styles.navBtn}
+                            onPress={() => shiftMonth(-1)}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel="Bulan sebelumnya"
+                        >
                             <Ionicons name="chevron-back" size={18} color={COLORS.textPrimary} />
                         </Pressable>
 
@@ -94,10 +112,22 @@ export function CalendarModal({
                             {MONTH_NAMES[viewMonth]} {viewYear}
                         </Text>
 
-                        <Pressable style={styles.navBtn} onPress={() => shiftMonth(1)}>
+                        <Pressable
+                            style={styles.navBtn}
+                            onPress={() => shiftMonth(1)}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel="Bulan berikutnya"
+                        >
                             <Ionicons name="chevron-forward" size={18} color={COLORS.textPrimary} />
                         </Pressable>
-                        <Pressable style={styles.navBtn} onPress={() => setViewYear((y) => y + 1)}>
+                        <Pressable
+                            style={styles.navBtn}
+                            onPress={() => setViewYear((y) => y + 1)}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel="Tahun berikutnya"
+                        >
                             <Ionicons name="play-forward" size={14} color={COLORS.textSecondary} />
                         </Pressable>
                     </View>
@@ -132,6 +162,9 @@ export function CalendarModal({
                                         key={ymd}
                                         style={styles.cell}
                                         onPress={() => handlePick(ymd)}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Pilih tanggal ${dayNum} ${MONTH_NAMES[viewMonth]} ${viewYear}`}
+                                        accessibilityState={{ selected: isSelected }}
                                     >
                                         <View
                                             style={[
@@ -156,7 +189,12 @@ export function CalendarModal({
                         </View>
                     ))}
 
-                    <Pressable style={styles.todayBtn} onPress={() => handlePick(todayStr)}>
+                    <Pressable
+                        style={styles.todayBtn}
+                        onPress={() => handlePick(todayStr)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Pilih tanggal hari ini"
+                    >
                         <Text style={styles.todayBtnText}>Pilih Hari Ini</Text>
                     </Pressable>
                 </Pressable>

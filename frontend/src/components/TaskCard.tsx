@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { COLORS, HIT_SLOP, RADIUS, SPACING } from '../constants/theme';
+import { useThemeColors } from '../hooks/useThemeColors';
 import { Task, TaskCategory } from '../services/taskService';
 import { formatIndonesianDate } from '../utils/date';
 
@@ -39,17 +40,28 @@ export const TaskCard = React.memo(function TaskCard({
     onPressRescheduleTomorrow,
     onPressMore,
 }: TaskCardProps) {
+     const { colors, isHighContrast } = useThemeColors();
     const catStyle = CATEGORY_STYLE[task.category as TaskCategory] ?? FALLBACK_CATEGORY;
     const isDone = task.status === 'selesai';
     const isActive = task.status === 'sedang dikerjakan';
     const isPriority = task.role === 'Prioritas Utama';
+    const swapLabel = isPriority
+        ? isSwapSource
+            ? `Batalkan tukar prioritas ${task.title}`
+            : `Tukar prioritas ${task.title}`
+        : `Jadikan ${task.title} sebagai prioritas utama`;
 
     return (
         <View
             style={[
                 styles.card,
+                {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    borderWidth: isHighContrast ? 2 : 1.5,
+                },
                 isDone && styles.cardDone,
-                isActive && styles.cardActive,
+                isActive && { borderColor: colors.blue },
                 isSwapSource && styles.cardSwapSource,
             ]}
         >
@@ -58,11 +70,21 @@ export const TaskCard = React.memo(function TaskCard({
                     onPress={() => onToggleDone?.(task)}
                     disabled={readOnly || !onToggleDone}
                     style={[
-                        styles.checkbox, 
-                        isDone && styles.checkboxDone,
+                        styles.checkbox,
+                        { borderColor: colors.border },
+                        isDone && {
+                            backgroundColor: colors.primary,
+                            borderColor: colors.primary,
+                        },
                         readOnly && styles.disabledAction,
                     ]}
-                    hitSlop={8}
+                    hitSlop={HIT_SLOP}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={`${isDone ? 'Batalkan selesai' : 'Tandai selesai'}: ${task.title}`}
+                    accessibilityState={{
+                        checked: isDone,
+                        disabled: readOnly || !onToggleDone,
+                    }}
                 >
                     {isDone ? <Ionicons name="checkmark" size={16} color="#FFFFFF" /> : null}
                 </Pressable>
@@ -76,31 +98,53 @@ export const TaskCard = React.memo(function TaskCard({
                         </View>
 
                         <View style={styles.metaRow}>
-                            <Ionicons name="time-outline" size={13} color={COLORS.textSecondary} />
-                            <Text style={styles.metaText}>{task.planned_minutes}m</Text>
+                            <Ionicons name="time-outline" size={13} color={colors.textSecondary} />
+                            <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+                                {task.planned_minutes}m
+                            </Text>
                             {showDate ? (
-                                <Text style={styles.metaText}>
+                                <Text style={[styles.metaText, { color: colors.textSecondary }]}>
                                     · {formatIndonesianDate(task.planned_date)}
                                 </Text>
                             ) : null}
                         </View>
                     </View>
 
-                    <Text style={[styles.title, isDone && styles.titleDone]}>{task.title}</Text>
+                    <Text
+                        style={[
+                            styles.title,
+                            { color: colors.textPrimary },
+                            isDone && [styles.titleDone, { color: colors.textSecondary }],
+                        ]}
+                    >
+                        {task.title}
+                    </Text>
 
-                    {isActive ? <Text style={styles.activeText}>● Sedang Aktif</Text> : null}
+                    {isActive ? (
+                        <Text style={[styles.activeText, { color: colors.blue }]}>
+                            ● Sedang Aktif
+                        </Text>
+                    ) : null}
                 </View>
             </View>
 
             <View style={styles.actionRow}>
                 <View style={styles.leftActions}>
                     {!isDone && onPressFocus ? (
-                        <Pressable 
-                            style={[styles.focusBtn, readOnly && styles.disabledAction]} 
+                        <Pressable
+                            style={[
+                                styles.focusBtn,
+                                { backgroundColor: colors.blue },
+                                readOnly && styles.disabledAction,
+                            ]}
                             onPress={() => onPressFocus(task)}
                             disabled={readOnly}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Mulai fokus untuk ${task.title}`}
+                            accessibilityState={{ disabled: readOnly }}
                         >
-                                <Ionicons name="play" size={11} color="#FFFFFF" />
+                            <Ionicons name="play" size={11} color="#FFFFFF" />
                             <Text style={styles.focusBtnText}>Fokus</Text>
                         </Pressable>
                     ) : null}
@@ -109,22 +153,28 @@ export const TaskCard = React.memo(function TaskCard({
                         <Pressable
                             style={[
                                 styles.pillBtn,
+                                { borderColor: colors.border },
                                 isSwapSource && styles.swapSourceBtn,
                                 !isPriority && isSwapTargetMode && styles.swapTargetBtn,
                                 readOnly && styles.disabledAction,
                             ]}
                             onPress={() => onPressSwap(task)}
                             disabled={readOnly}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel={swapLabel}
+                            accessibilityState={{ disabled: readOnly }}
                         >
                             <Ionicons
                                 name="swap-vertical"
                                 size={13}
-                                color={isSwapSource ? COLORS.danger : COLORS.orange}
+                                color={isSwapSource ? colors.danger : colors.orange}
                             />
                             <Text
                                 style={[
                                     styles.pillBtnText,
-                                    isSwapSource && { color: COLORS.danger },
+                                    { color: colors.textPrimary },
+                                    isSwapSource && { color: colors.danger },
                                 ]}
                             >
                                 {isPriority
@@ -138,31 +188,48 @@ export const TaskCard = React.memo(function TaskCard({
 
                     {isPriority && onPressRescheduleTomorrow ? (
                         <Pressable
-                            style={[styles.pillBtn, readOnly && styles.disabledAction]}
+                            style={[
+                                styles.pillBtn,
+                                { borderColor: colors.border },
+                                readOnly && styles.disabledAction,
+                            ]}
                             onPress={() => onPressRescheduleTomorrow(task)}
                             disabled={readOnly}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Geser ${task.title} ke besok`}
+                            accessibilityState={{ disabled: readOnly }}
                         >
                             <Ionicons
                                 name="calendar-outline"
                                 size={13}
-                                color={COLORS.textSecondary}
+                                color={colors.textSecondary}
                             />
-                            <Text style={styles.pillBtnText}>Besok</Text>
+                            <Text style={[styles.pillBtnText, { color: colors.textPrimary }]}>
+                                Besok
+                            </Text>
                         </Pressable>
                     ) : null}
                 </View>
 
                 {onPressMore ? (
                     <Pressable
-                        style={[styles.moreBtn, readOnly && styles.disabledAction]}
+                        style={[
+                            styles.moreBtn,
+                            { backgroundColor: colors.surfaceMuted },
+                            readOnly && styles.disabledAction,
+                        ]}
                         onPress={() => onPressMore(task)}
                         disabled={readOnly}
-                        hitSlop={6}
+                        hitSlop={HIT_SLOP}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Opsi lainnya untuk ${task.title}`}
+                        accessibilityState={{ disabled: readOnly }}
                     >
                         <Ionicons
                             name="ellipsis-horizontal"
                             size={18}
-                            color={COLORS.textSecondary}
+                            color={colors.textSecondary}
                         />
                     </Pressable>
                 ) : null}

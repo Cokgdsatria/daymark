@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-    ActivityIndicator,
     Pressable,
     RefreshControl,
     ScrollView,
@@ -14,17 +13,20 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { CalendarModal } from '../components/CalendarModal';
 import { ScreenShell } from '../components/ScreenShell';
+import { EmptyState, LoadingState } from '../components/StateView';
 import { TaskActionSheet } from '../components/TaskActionSheet';
 import { TaskCard } from '../components/TaskCard';
-import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { COLORS, HIT_SLOP, RADIUS, SPACING } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useTaskActions } from '../hooks/useTaskActions';
+import { useThemeColors } from '../hooks/useThemeColors';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import {
     formatIndonesianDate,
     getGreetingByHour,
     getTodayDateString,
 } from '../utils/date';
+import { getDashboardEncouragement } from '../utils/encouragement';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { fetchTasksByDateCached, groupTasksByRole, Task } from '../services/taskService';
 
@@ -35,7 +37,9 @@ type Props = CompositeScreenProps<
 
 export function DashboardScreen({ navigation }: Props) {
     const { user, profile } = useAuth();
+    const { colors, isHighContrast } = useThemeColors();
     const [tasks, setTasks] = useState<Task[]>([]);
+    const [encouragementOffset, setEncouragementOffset] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -93,6 +97,33 @@ export function DashboardScreen({ navigation }: Props) {
         [tasks]
     );
 
+    const encouragementText = useMemo(
+        () =>
+            getDashboardEncouragement({
+                dateYmd: todayStr,
+                totalTasks: tasks.length,
+                totalPriorities: priorities.length,
+                completedPriorities: completedPriorityCount,
+                offset: encouragementOffset,
+            }),
+        [
+            todayStr,
+            tasks.length,
+            priorities.length,
+            completedPriorityCount,
+            encouragementOffset,
+        ]
+    );
+
+    const cardSurfaceStyle = useMemo(
+        () => ({
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderWidth: isHighContrast ? 1.5 : 1,
+        }),
+        [colors.surface, colors.border, isHighContrast]
+    );
+
     const nextFocusTask = useMemo(
         () => 
             priorities.find((t) => t.status !== 'selesai') ?? supporting.find((t) => t.status !== 'selesai'),
@@ -134,38 +165,69 @@ export function DashboardScreen({ navigation }: Props) {
                     />
                 }
             >
-                {/* Daily Greeting */}
-                <View style={styles.greetingCard}>
+                {/* Daily Greeting & Daily Encouragement */}
+                <View style={[styles.greetingCard, cardSurfaceStyle]}>
                     <View style={styles.greetingTop}>
-                        <Text style={styles.greetingTitle}>
+                        <Text style={[styles.greetingTitle, { color: colors.textPrimary }]}>
                             {getGreetingByHour()}, {displayName}!
                         </Text>
-                        <Text style={styles.dateBadge}>{formatIndonesianDate(todayStr)}</Text>
+                        <Text style={[styles.dateBadge, { color: colors.textSecondary }]}>
+                            {formatIndonesianDate(todayStr)}
+                        </Text>
                     </View>
-                    <Text style={styles.greetingQuote}>
-                        "Satu langkah kecil hari ini sudah luar biasa."
-                    </Text>
+                    <Pressable
+                        onPress={() => setEncouragementOffset((n) => n + 1)}
+                        hitSlop={HIT_SLOP}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Pesan penyemangat: ${encouragementText}. Ketuk untuk melihat pesan lain.`}
+                    >
+                        <Text style={[styles.greetingQuote, { color: colors.primaryDark }]}>
+                            "{encouragementText}"
+                        </Text>
+                    </Pressable>
                 </View>
 
                 {/* Progress Harian */}
-                <View style={styles.progressCard}>
+                <View
+                    style={[styles.progressCard, cardSurfaceStyle]}
+                    accessible
+                    accessibilityRole="progressbar"
+                    accessibilityLabel={`Misi 3 Prioritas Hari Ini: ${completedPriorityCount} dari 3 selesai`}
+                    accessibilityValue={{ min: 0, max: 3, now: completedPriorityCount }}
+                >
                     <View style={styles.progressHeader}>
                         <View>
-                            <Text style={styles.progressTitle}>
+                            <Text style={[styles.progressTitle, { color: colors.textPrimary }]}>
                                 Misi 3 Prioritas Hari Ini
                             </Text>
-                            <Text style={styles.progressSubtitle}>
+                            <Text style={[styles.progressSubtitle, { color: colors.textSecondary }]}>
                                 Fokus terarah tanpa rasa bersalah
                             </Text>
                         </View>
-                        <View style={styles.progressPill}>
-                            <Text style={styles.progressPillText}>
+                        <View
+                            style={[
+                                styles.progressPill,
+                                {
+                                    backgroundColor: colors.primarySoft,
+                                    borderColor: colors.primaryBorder,
+                                },
+                            ]}
+                        >
+                            <Text style={[styles.progressPillText, { color: colors.primaryDark }]}>
                                 {completedPriorityCount} / 3 Selesai
                             </Text>
                         </View>
                     </View>
-                    <View style={styles.progressTrack}>
-                        <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+                    <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
+                        <View
+                            style={[
+                                styles.progressFill,
+                                {
+                                    width: `${progressPercent}%`,
+                                    backgroundColor: colors.primary,
+                                },
+                            ]}
+                        />
                     </View>
                 </View>
                 <OfflineBanner
@@ -202,34 +264,28 @@ export function DashboardScreen({ navigation }: Props) {
                 ) : null}
 
                 {isLoading ? (
-                    <ActivityIndicator style={{ marginVertical: 24 }} color={COLORS.primary} />
+                    <LoadingState label="Menyiapkan rencana hari ini..." />
                 ) : (
                     <>
                         {/* Prioritas Utama (Maks 3) */}
                         <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>
+                            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                                 Prioritas Utama
                             </Text>
-                            <Text style={styles.slotCount}>
+                            <Text style={[styles.slotCount, { color: colors.textSecondary }]}>
                                 {priorities.length} / 3 Slot
                             </Text>
                         </View>
 
                         {priorities.length === 0 ? (
-                            <View style={styles.emptyCard}>
-                                <Text style={styles.emptyText}>
-                                    Belum ada Prioritas Utama hari ini. Tambah hingga 3 niat terpentingmu.
-                                </Text>
-                                <Pressable
-                                    style={[styles.emptyBtn, isOffline && { opacity: 0.45 }]}
-                                    onPress={() => navigation.navigate('AddTask')}
-                                    disabled={isOffline}
-                                >
-                                    <Text style={styles.emptyBtnText}>
-                                        + Tambah Niat Hari Ini
-                                    </Text>
-                                </Pressable>
-                            </View>
+                            <EmptyState
+                                icon="sparkles-outline"
+                                title="Belum ada Prioritas Utama"
+                                description="Jadwal kosong adalah ruang bernapas. Tambahkan hingga 3 niat terpentingmu hari ini."
+                                actionLabel="+ Tambah Niat Hari Ini"
+                                onPressAction={() => navigation.navigate('AddTask')}
+                                actionDisabled={isOffline}
+                            />
                         ) : (
                             priorities.slice(0, 3).map((task) => (
                                 <TaskCard
@@ -248,20 +304,19 @@ export function DashboardScreen({ navigation }: Props) {
 
                         {/* Aktivitas Pendukung */}
                         <View style={[styles.sectionHeader, { marginTop: SPACING.md }]}>
-                            <Text style={styles.sectionTitle}>
+                            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                                 Aktivitas Pendukung
                             </Text>
-                            <Text style={styles.slotCount}>
+                            <Text style={[styles.slotCount, { color: colors.textSecondary }]}>
                                 {supporting.length} Tersedia
                             </Text>
                         </View>
 
                         {supporting.length === 0 ? (
-                            <View style={styles.emptyCard}>
-                                <Text style={styles.emptyText}>
-                                    Belum ada aktivitas pendukung. Tugas ringan bisa ditambahkan di sini.
-                                </Text>
-                            </View>
+                            <EmptyState
+                                icon="leaf-outline"
+                                description="Belum ada aktivitas pendukung. Tugas opsional bisa ditambahkan di sini bila energimu masih cukup."
+                            />
                         ) : (
                             supporting.map((task) => (
                                 <TaskCard

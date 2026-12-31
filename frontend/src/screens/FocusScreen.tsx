@@ -23,6 +23,7 @@ import { ScreenShell } from '../components/ScreenShell';
 import { TaskPickerModal } from '../components/TaskPickerModal';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
+import { useThemeColors } from '../hooks/useThemeColors';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { ApiError } from '../services/apiClient';
 import {
@@ -41,6 +42,7 @@ import {
 } from '../services/focusService';
 import { fetchTasksByDateCached, Task } from '../services/taskService';
 import { getTodayDateString } from '../utils/date';
+import { getFocusEncouragement } from '../utils/encouragement';
 
 type Props = CompositeScreenProps<
     BottomTabScreenProps<MainTabParamList, 'Focus'>,
@@ -72,6 +74,7 @@ function formatDurationSummary(actualSeconds: number): string {
 
 export function FocusScreen({ navigation, route }: Props) {
     const { profile } = useAuth();
+    const { colors, isHighContrast } = useThemeColors();
     const todayStr = getTodayDateString();
 
     const [todayTasks, setTodayTasks] = useState<Task[]>([]);
@@ -495,6 +498,10 @@ export function FocusScreen({ navigation, route }: Props) {
                 : 'Siap memulai fokus';
 
     const isLocked = phase !== 'idle';
+    const focusQuote = useMemo(
+        () => getFocusEncouragement(todayStr, phase),
+        [todayStr, phase]
+    );
 
     return (
         <ScreenShell
@@ -507,11 +514,26 @@ export function FocusScreen({ navigation, route }: Props) {
             >
                 {/* Pill Pilih Target Tugas */}
                 <Pressable
-                    style={[styles.targetPill, isLocked && styles.targetPillLocked]}
+                    style={[
+                        styles.targetPill,
+                        {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                            borderWidth: isHighContrast ? 1.5 : 1,
+                        },
+                        isLocked && styles.targetPillLocked,
+                    ]}
                     onPress={() => {
                         if (!isLocked) setPickerVisible(true);
                     }}
                     disabled={isLocked}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                        selectedTask
+                            ? `Target fokus: ${selectedTask.title}. Ketuk untuk mengganti.`
+                            : 'Pilih tugas target fokus'
+                    }
+                    accessibilityState={{ disabled: isLocked }}
                 >
                     <Ionicons name="radio-button-on" size={16} color={COLORS.primaryDark} />
                     <Text style={styles.targetLabel} numberOfLines={1}>
@@ -639,18 +661,30 @@ export function FocusScreen({ navigation, route }: Props) {
                 ) : null}
 
                 {/* Toggle Otomatis Mode Sesi Tenang */}
-                <View style={styles.calmToggleRow}>
+                <View
+                    style={[
+                        styles.calmToggleRow,
+                        {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                            borderWidth: isHighContrast ? 1.5 : 1,
+                        },
+                    ]}
+                >
                     <View style={{ flex: 1, paddingRight: 10 }}>
-                        <Text style={styles.calmToggleTitle}>Mode Sesi Tenang Otomatis</Text>
-                        <Text style={styles.calmToggleDesc}>
+                        <Text style={[styles.calmToggleTitle, { color: colors.textPrimary }]}>
+                            Mode Sesi Tenang Otomatis
+                        </Text>
+                        <Text style={[styles.calmToggleDesc, { color: colors.textSecondary }]}>
                             Tutup menu lain selama timer berjalan agar minim distraksi.
                         </Text>
                     </View>
                     <Switch
                         value={autoCalmMode}
                         onValueChange={handleToggleAutoCalm}
-                        trackColor={{ false: COLORS.border, true: COLORS.primaryBorder }}
-                        thumbColor={autoCalmMode ? COLORS.primary : '#FFFFFF'}
+                        accessibilityLabel="Aktifkan Mode Sesi Tenang Otomatis"
+                        trackColor={{ false: colors.border, true: colors.primaryBorder }}
+                        thumbColor={autoCalmMode ? colors.primary : '#FFFFFF'}
                     />
                 </View>
 
@@ -770,14 +804,25 @@ export function FocusScreen({ navigation, route }: Props) {
                 />
 
                 {/* Kartu Pesan Tenang */}
-                <View style={styles.calmCard}>
-                    <View style={styles.calmIcon}>
-                        <Ionicons name="leaf" size={20} color={COLORS.primaryDark} />
+                <View
+                    style={[
+                        styles.calmCard,
+                        {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                            borderWidth: isHighContrast ? 1.5 : 1,
+                        },
+                    ]}
+                >
+                    <View style={[styles.calmIcon, { backgroundColor: colors.primarySoft }]}>
+                        <Ionicons name="leaf" size={20} color={colors.primaryDark} />
                     </View>
                     <View style={{ flex: 1 }}>
-                        <Text style={styles.calmTitle}>SEMANGAT FOKUS</Text>
-                        <Text style={styles.calmQuote}>
-                            "Tarik napas dalam. Kerjakan satu hal pada satu waktu!"
+                        <Text style={[styles.calmTitle, { color: colors.primaryDark }]}>
+                            SEMANGAT FOKUS
+                        </Text>
+                        <Text style={[styles.calmQuote, { color: colors.textPrimary }]}>
+                            "{focusQuote}"
                         </Text>
                     </View>
                 </View>

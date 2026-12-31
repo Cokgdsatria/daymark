@@ -19,8 +19,10 @@ import { OfflineBanner } from '../components/OfflineBanner';
 import { ReflectionHistorySection } from '../components/ReflectionHistorySection';
 import { ReflectionPromptCard } from '../components/ReflectionPromptCard';
 import { ScreenShell } from '../components/ScreenShell';
+import { LoadingState } from '../components/StateView';
 import { WeeklyBalanceSection } from '../components/WeeklyBalanceSection';
-import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { COLORS, HIT_SLOP, RADIUS, SPACING } from '../constants/theme';
+import { useThemeColors } from '../hooks/useThemeColors';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { fetchWeeklySummaryCached, WeeklySummary } from '../services/balanceService';
 import {
@@ -35,6 +37,7 @@ import {
     getCurrentWeekRange,
     getTodayDateString,
 } from '../utils/date';
+import { getReflectionEncouragement } from '../utils/encouragement';
 
 type Props = CompositeScreenProps<
     BottomTabScreenProps<MainTabParamList, 'Reflection'>,
@@ -50,6 +53,7 @@ function shiftDateYmd(ymd: string, deltaDays: number): string {
 }
 
 export function ReflectionScreen({ navigation }: Props) {
+    const { colors, isHighContrast } = useThemeColors();
     const todayStr = getTodayDateString();
     const currentWeek = getCurrentWeekRange();
 
@@ -225,6 +229,7 @@ export function ReflectionScreen({ navigation }: Props) {
     }, []);
 
     const isToday = selectedDate === todayStr;
+    const wisdomQuote = getReflectionEncouragement(selectedDate);
 
     return (
         <ScreenShell
@@ -233,19 +238,35 @@ export function ReflectionScreen({ navigation }: Props) {
             onPressQuickFocus={() => navigation.navigate('Focus')}
         >
             {/* Segmented Tab: Refleksi Harian | Ringkasan & Riwayat */}
-            <View style={styles.tabWrap}>
+            <View
+                style={[
+                    styles.tabWrap,
+                    {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        borderWidth: isHighContrast ? 1.5 : 1,
+                    },
+                ]}
+            >
                 <Pressable
-                    style={[styles.tabBtn, activeTab === 'daily' && styles.tabBtnActive]}
+                    style={[
+                        styles.tabBtn,
+                        activeTab === 'daily' && { backgroundColor: colors.primary },
+                    ]}
                     onPress={() => setActiveTab('daily')}
+                    accessibilityRole="tab"
+                    accessibilityLabel="Tab Refleksi Harian"
+                    accessibilityState={{ selected: activeTab === 'daily' }}
                 >
                     <Ionicons
                         name="create-outline"
                         size={15}
-                        color={activeTab === 'daily' ? '#FFFFFF' : COLORS.textSecondary}
+                        color={activeTab === 'daily' ? '#FFFFFF' : colors.textSecondary}
                     />
                     <Text
                         style={[
                             styles.tabText,
+                            { color: colors.textSecondary },
                             activeTab === 'daily' && styles.tabTextActive,
                         ]}
                     >
@@ -254,17 +275,24 @@ export function ReflectionScreen({ navigation }: Props) {
                 </Pressable>
 
                 <Pressable
-                    style={[styles.tabBtn, activeTab === 'summary' && styles.tabBtnActive]}
+                    style={[
+                        styles.tabBtn,
+                        activeTab === 'summary' && { backgroundColor: colors.primary },
+                    ]}
                     onPress={() => setActiveTab('summary')}
+                    accessibilityRole="tab"
+                    accessibilityLabel="Tab Ringkasan dan Riwayat"
+                    accessibilityState={{ selected: activeTab === 'summary' }}
                 >
                     <Ionicons
                         name="analytics-outline"
                         size={15}
-                        color={activeTab === 'summary' ? '#FFFFFF' : COLORS.textSecondary}
+                        color={activeTab === 'summary' ? '#FFFFFF' : colors.textSecondary}
                     />
                     <Text
                         style={[
                             styles.tabText,
+                            { color: colors.textSecondary },
                             activeTab === 'summary' && styles.tabTextActive,
                         ]}
                     >
@@ -288,28 +316,36 @@ export function ReflectionScreen({ navigation }: Props) {
                     {/* Navigasi Minggu */}
                     <View style={styles.dateBar}>
                         <Pressable
-                            style={styles.dateArrowBtn}
+                            style={[styles.dateArrowBtn, { borderColor: colors.border }]}
                             onPress={() => setWeekStart((w) => shiftDateYmd(w, -7))}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel="Minggu sebelumnya"
                         >
-                            <Ionicons name="chevron-back" size={18} color={COLORS.textPrimary} />
+                            <Ionicons name="chevron-back" size={18} color={colors.textPrimary} />
                         </Pressable>
 
                         <Pressable
-                            style={styles.dateCenterBtn}
+                            style={[styles.dateCenterBtn, { borderColor: colors.border }]}
                             onPress={() => setWeekStart(currentWeek.from)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Kembali ke minggu ini"
                         >
-                            <Ionicons name="calendar-outline" size={15} color={COLORS.blue} />
-                            <Text style={styles.dateCenterText}>
+                            <Ionicons name="calendar-outline" size={15} color={colors.blue} />
+                            <Text style={[styles.dateCenterText, { color: colors.textPrimary }]}>
                                 {formatIndonesianDate(weekStart)} –{' '}
                                 {formatIndonesianDate(shiftDateYmd(weekStart, 6))}
                             </Text>
                         </Pressable>
 
                         <Pressable
-                            style={styles.dateArrowBtn}
+                            style={[styles.dateArrowBtn, { borderColor: colors.border }]}
                             onPress={() => setWeekStart((w) => shiftDateYmd(w, 7))}
+                            hitSlop={HIT_SLOP}
+                            accessibilityRole="button"
+                            accessibilityLabel="Minggu berikutnya"
                         >
-                            <Ionicons name="chevron-forward" size={18} color={COLORS.textPrimary} />
+                            <Ionicons name="chevron-forward" size={18} color={colors.textPrimary} />
                         </Pressable>
                     </View>
 
@@ -326,11 +362,7 @@ export function ReflectionScreen({ navigation }: Props) {
                     ) : null}
 
                     {isLoadingSummary && !weeklySummary ? (
-                        <ActivityIndicator
-                            style={{ marginVertical: 32 }}
-                            size="large"
-                            color={COLORS.primary}
-                        />
+                        <LoadingState label="Memuat ringkasan & riwayat refleksi..." />
                     ) : (
                         <>
                             {weeklySummary ? (
@@ -358,26 +390,31 @@ export function ReflectionScreen({ navigation }: Props) {
                         {/* Bar Pemilih Tanggal */}
                         <View style={styles.dateBar}>
                             <Pressable
-                                style={styles.dateArrowBtn}
+                                style={[styles.dateArrowBtn, { borderColor: colors.border }]}
                                 onPress={() => setSelectedDate((d) => shiftDateYmd(d, -1))}
+                                hitSlop={HIT_SLOP}
+                                accessibilityRole="button"
+                                accessibilityLabel="Tanggal sebelumnya"
                             >
                                 <Ionicons
                                     name="chevron-back"
                                     size={18}
-                                    color={COLORS.textPrimary}
+                                    color={colors.textPrimary}
                                 />
                             </Pressable>
 
                             <Pressable
-                                style={styles.dateCenterBtn}
+                                style={[styles.dateCenterBtn, { borderColor: colors.border }]}
                                 onPress={() => setCalendarVisible(true)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Pilih tanggal refleksi di kalender"
                             >
                                 <Ionicons
                                     name="calendar-outline"
                                     size={15}
-                                    color={COLORS.blue}
+                                    color={colors.blue}
                                 />
-                                <Text style={styles.dateCenterText}>
+                                <Text style={[styles.dateCenterText, { color: colors.textPrimary }]}>
                                     {isToday
                                         ? `Hari Ini · ${formatIndonesianDate(selectedDate)}`
                                         : formatIndonesianDate(selectedDate)}
@@ -385,13 +422,16 @@ export function ReflectionScreen({ navigation }: Props) {
                             </Pressable>
 
                             <Pressable
-                                style={styles.dateArrowBtn}
+                                style={[styles.dateArrowBtn, { borderColor: colors.border }]}
                                 onPress={() => setSelectedDate((d) => shiftDateYmd(d, 1))}
+                                hitSlop={HIT_SLOP}
+                                accessibilityRole="button"
+                                accessibilityLabel="Tanggal berikutnya"
                             >
                                 <Ionicons
                                     name="chevron-forward"
                                     size={18}
-                                    color={COLORS.textPrimary}
+                                    color={colors.textPrimary}
                                 />
                             </Pressable>
                         </View>
@@ -445,11 +485,7 @@ export function ReflectionScreen({ navigation }: Props) {
                         ) : null}
 
                         {isLoading ? (
-                            <ActivityIndicator
-                                style={{ marginVertical: 32 }}
-                                size="large"
-                                color={COLORS.primary}
-                            />
+                            <LoadingState label="Memuat catatan refleksi..." />
                         ) : (
                             <>
                                 <ReflectionPromptCard
@@ -527,11 +563,10 @@ export function ReflectionScreen({ navigation }: Props) {
                                         <Ionicons name="star" size={20} color="#FFFFFF" />
                                     </View>
                                     <View style={{ flex: 1 }}>
-                                        <Text style={styles.wisdomQuote}>
-                                            "Menyadari batas diri bukanlah kegagalan, melainkan
-                                            bentuk kebijaksanaan."
+                                        <Text style={[styles.wisdomQuote, { color: colors.textPrimary }]}>
+                                            "{wisdomQuote}"
                                         </Text>
-                                        <Text style={styles.wisdomLabel}>
+                                        <Text style={[styles.wisdomLabel, { color: colors.orange }]}>
                                             PESAN BIJAK HARIAN
                                         </Text>
                                     </View>

@@ -2,7 +2,6 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { OfflineBanner } from '../components/OfflineBanner';
 import { CachedResult } from '../services/cacheService';
 import {
-    ActivityIndicator,
     Pressable,
     RefreshControl,
     ScrollView,
@@ -16,10 +15,12 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { CalendarModal } from '../components/CalendarModal';
 import { CategoryFilter, CategoryFilterBar } from '../components/CategoryFilterBar';
 import { ScreenShell } from '../components/ScreenShell';
+import { EmptyState, LoadingState } from '../components/StateView';
 import { TaskActionSheet } from '../components/TaskActionSheet';
 import { TaskCard } from '../components/TaskCard';
-import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { COLORS, HIT_SLOP, RADIUS, SPACING } from '../constants/theme';
 import { useTaskActions } from '../hooks/useTaskActions';
+import { useThemeColors } from '../hooks/useThemeColors';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import {
     fetchTasksByDateCached,
@@ -47,6 +48,7 @@ const SCOPE_OPTIONS: { key: PlanScope; label: string }[] = [
 ];
 
 export function PlanScreen({ navigation }: Props) {
+    const { colors, isHighContrast } = useThemeColors();
     const [scope, setScope] = useState<PlanScope>('today');
     const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('Semua');
     const [tasks, setTasks] = useState<Task[]>([]);
@@ -148,7 +150,16 @@ export function PlanScreen({ navigation }: Props) {
         >
             {/* Baris Kontrol: Segmented Tab + Tombol Tambah */}
             <View style={styles.topRow}>
-                <View style={styles.segmentWrap}>
+                <View
+                    style={[
+                        styles.segmentWrap,
+                        {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                            borderWidth: isHighContrast ? 1.5 : 1,
+                        },
+                    ]}
+                >
                     {SCOPE_OPTIONS.map((opt) => {
                         const active = scope === opt.key;
                         return (
@@ -156,12 +167,25 @@ export function PlanScreen({ navigation }: Props) {
                                 key={opt.key}
                                 onPress={() => {
                                     actions.clearSwapSource();
-                                    setScope(opt.key)
+                                    setScope(opt.key);
                                 }}
-                                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                                style={[
+                                    styles.segmentBtn,
+                                    active && { backgroundColor: colors.primarySoft },
+                                ]}
+                                accessibilityRole="tab"
+                                accessibilityLabel={`Tampilkan rencana ${opt.label}`}
+                                accessibilityState={{ selected: active }}
                             >
                                 <Text
-                                    style={[styles.segmentText, active && styles.segmentTextActive]}
+                                    style={[
+                                        styles.segmentText,
+                                        { color: colors.textSecondary },
+                                        active && [
+                                            styles.segmentTextActive,
+                                            { color: colors.primaryDark },
+                                        ],
+                                    ]}
                                 >
                                     {opt.label}
                                 </Text>
@@ -171,13 +195,22 @@ export function PlanScreen({ navigation }: Props) {
                 </View>
 
                 <Pressable
-                    style={[styles.addButton, isOffline && { opacity: 0.45 }]}
+                    style={[
+                        styles.addButton,
+                        {
+                            backgroundColor: colors.primary,
+                            borderBottomColor: colors.primaryDark,
+                        },
+                        isOffline && { opacity: 0.45 },
+                    ]}
                     onPress={() => navigation.navigate('AddTask')}
                     disabled={isOffline}
+                    hitSlop={HIT_SLOP}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tambah niat baru"
+                    accessibilityState={{ disabled: isOffline }}
                 >
-                    <Text style={styles.addButtonText}>
-                        + TAMBAH
-                    </Text>
+                    <Text style={styles.addButtonText}>+ TAMBAH</Text>
                 </Pressable>
             </View>
 
@@ -225,13 +258,16 @@ export function PlanScreen({ navigation }: Props) {
                 ) : null}
 
                 {isLoading ? (
-                    <ActivityIndicator style={{ marginVertical: 24 }} color={COLORS.primary} />
+                    <LoadingState label="Memuat daftar rencana..." />
                 ) : priorities.length === 0 && supporting.length === 0 ? (
-                    <View style={styles.emptyCard}>
-                        <Text style={styles.emptyText}>
-                            Belum ada rencana pada periode & kategori ini.
-                        </Text>
-                    </View>
+                    <EmptyState
+                        icon="calendar-clear-outline"
+                        title="Ruang masih lapang"
+                        description="Belum ada rencana pada periode & kategori ini. Tidak apa-apa untuk memulai perlahan."
+                        actionLabel="+ Tambah Rencana"
+                        onPressAction={() => navigation.navigate('AddTask')}
+                        actionDisabled={isOffline}
+                    />
                 ) : (
                     <>
                         {priorities.length > 0 ? (
