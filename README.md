@@ -1,4 +1,22 @@
-# DAYMARK
+<div align="center">
+  <img src="docs/daymark-logo.png" alt="DAYMARK Logo" height="90" />
+  <p><em>Calm &amp; guilt-free daily planning — max 3 priorities, 4 life pillars</em></p>
+
+  <p>
+    <a href="docs/API.md">
+      <img src="https://img.shields.io/badge/API%20Docs-17%20Endpoints-58CC02?style=flat" alt="API Docs" />
+    </a>
+    <a href="https://github.com/Cokgdsatria/daymark/stargazers">
+      <img src="https://img.shields.io/github/stars/Cokgdsatria/daymark?style=social" alt="GitHub Stars" />
+    </a>
+    <img src="https://img.shields.io/badge/Go-1.27%20%7C%20Gin-00ADD8?logo=go&logoColor=white" alt="Go Gin" />
+    <img src="https://img.shields.io/badge/Expo-React%20Native-1E293B?logo=expo&logoColor=white" alt="Expo React Native" />
+    <img src="https://img.shields.io/badge/PostgreSQL-Supabase-3ECF8E?logo=supabase&logoColor=white" alt="Supabase" />
+    <a href="docs/DEPLOY.md">
+      <img src="https://img.shields.io/badge/Docker-HTTPS%20Ready-2496ED?logo=docker&logoColor=white" alt="Docker Ready" />
+    </a>
+  </p>
+</div>
 
 **DAYMARK** adalah aplikasi mobile *daily planning*, *focus timer*, dan refleksi harian berbasis pendekatan **tenang dan tidak menghakimi (*calm & guilt-free productivity*)**. Alih-alih mendorong daftar tugas tanpa batas atau mekanisme penalti/streak, DAYMARK membantu pengguna memfokuskan energi pada **maksimal 3 Prioritas Utama per hari** sambil menjaga keseimbangan **4 Pilar Kehidupan** (*Belajar*, *Kesehatan*, *Relasi*, dan *Me-Time*).
 
@@ -65,7 +83,8 @@ daymark/
 │   └── .env.example
 └── docs/
     ├── API.md                  # Dokumentasi lengkap seluruh endpoint REST API
-    └── DEPLOY.md               # Panduan deploy backend HTTPS gratis & build frontend
+    ├── DEPLOY.md               # Panduan deploy backend HTTPS gratis & build frontend
+    └── daymark-logo.png        # Logo utama DAYMARK untuk README
 ```
 
 ---
